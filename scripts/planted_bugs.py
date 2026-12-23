@@ -203,6 +203,66 @@ BUGS = [
         '.filter(|_| lane_queue(env, id / LANE).open.contains(id))',
         '',
     ),
+    (
+        'a mint ignores backing',
+        CONTRACT,
+        '        charge(&env, &Key::MintMeter, amount)?;\n        use_backing(&env, amount)?;\n',
+        '        charge(&env, &Key::MintMeter, amount)?;\n',
+    ),
+    (
+        'a queued mint ignores backing',
+        CONTRACT,
+        '                use_backing(&env, amount)?;\n                asset(&env)',
+        '                asset(&env)',
+    ),
+    (
+        'an old confirmation still counts',
+        CONTRACT,
+        'env.ledger().timestamp() > backing.fresh_until',
+        'false',
+    ),
+    (
+        'a new auditor inherits the old confirmation',
+        CONTRACT,
+        '    backing.confirmed = 0;\n    backing.fresh_until = 0;\n',
+        '',
+    ),
+    (
+        'anyone can confirm backing',
+        CONTRACT,
+        'storage::auditor(&env).as_ref() != Some(&auditor)',
+        'storage::auditor(&env).is_none()',
+    ),
+    (
+        'turning the backing check off is instant',
+        CONTRACT,
+        '        | Change::RemoveAuditor\n',
+        '        | Change::RemoveAuditor if *change != Change::RemoveAuditor => false,\n        Change::RemoveAuditor => true,\n        Change::SetAuditor(_)\n',
+    ),
+    (
+        'a mint ignores the pin',
+        CONTRACT,
+        '        require_destination(&role, &to)?;\n        let now',
+        '        let now',
+    ),
+    (
+        'a queued mint ignores the pin',
+        CONTRACT,
+        '                require_destination(&role, &to)?;\n                use_backing',
+        '                use_backing',
+    ),
+    (
+        'moving a pin is instant',
+        CONTRACT,
+        'm.to.is_none_or(|old| old == *to)',
+        '{ let _ = (m, to); true }',
+    ),
+    (
+        're-adding a minter clears its pin',
+        CONTRACT,
+        '            role.active = true;\n',
+        '            role.active = true;\n            role.to = None;\n',
+    ),
 ]
 
 
