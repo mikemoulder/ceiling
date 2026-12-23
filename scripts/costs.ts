@@ -5,7 +5,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { Keypair, rpc, xdr } from '@stellar/stellar-sdk';
-import { makeFund } from '../src/flows.ts';
+import { makeFund } from '../src/stories.ts';
 import { must, simulate, soroban } from '../src/network.ts';
 import { Tape } from '../src/tape.ts';
 import { parseAmount } from '../src/text.ts';

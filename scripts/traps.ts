@@ -38,7 +38,7 @@ async function deployCeiling(asset: Asset): Promise<Ceiling> {
       window: DAY,
       mint: 0n,
       clawback: 0n,
-      timing: { delay: 60n, min_delay: 60n, grace: 3_600n, pause: 300n, recovery: 120n },
+      timing: { delay: 60n, min_delay: 60n, grace: 3_600n, pause: 300n, recovery: 120n, fresh: DAY },
     },
     [],
   );

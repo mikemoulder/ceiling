@@ -128,7 +128,7 @@ export function Demo() {
           Ceiling
         </a>
         <a href="#scan">Scan an asset</a>
-        <a href="#flows">Stories</a>
+        <a href="#stories">Stories</a>
         <a href="#check">Check it yourself</a>
       </nav>
       <div className="line" aria-hidden="true">

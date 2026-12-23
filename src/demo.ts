@@ -23,6 +23,7 @@ export const DEMO_TIMING = {
   grace: 60n * MINUTE,
   pause: 5n * MINUTE,
   recovery: 2n * MINUTE,
+  fresh: DAY,
 };
 
 export interface Stage {
@@ -71,7 +72,7 @@ export async function buildStage(
             clawback: 0n,
             timing: DEMO_TIMING,
           },
-          [[keys.minter.publicKey(), DAILY_LIMIT * UNIT]],
+          [[keys.minter.publicKey(), DAILY_LIMIT * UNIT, undefined]],
         ),
       ),
   ]);

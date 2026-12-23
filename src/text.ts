@@ -9,11 +9,14 @@ import { StrKey } from '@stellar/stellar-sdk';
 export type Change =
   | { tag: 'MintLimit' | 'ClawbackLimit' | 'Delay'; values: [bigint] }
   | { tag: 'SetMinter'; values: [string, bigint] }
+  | { tag: 'PinMinter'; values: [string, string] }
   | {
-      tag: 'RemoveMinter' | 'SetCompliance' | 'AddGuardian' | 'RemoveGuardian' | 'TransferOwner' | 'HandOver';
+      tag:
+        | 'RemoveMinter' | 'UnpinMinter' | 'SetCompliance' | 'SetAuditor' | 'AddGuardian' | 'RemoveGuardian'
+        | 'TransferOwner' | 'HandOver';
       values: [string];
     }
-  | { tag: 'RemoveCompliance'; values?: undefined };
+  | { tag: 'RemoveCompliance' | 'RemoveAuditor'; values?: undefined };
 
 /** What a queued operation will do. Mirrors `Action`, without the epochs. */
 export type Action =
@@ -91,12 +94,19 @@ export function parseChange(words: string[]): Change {
       return { tag: 'SetMinter', values: [parseAddress(address), parseAmount(limit)] };
     }
     case 'set compliance': return { tag: 'SetCompliance', values: [parseAddress(take(1)[0])] };
+    case 'set auditor': return { tag: 'SetAuditor', values: [parseAddress(take(1)[0])] };
     case 'set owner': return { tag: 'TransferOwner', values: [parseAddress(take(1)[0])] };
     case 'set asset-admin': return { tag: 'HandOver', values: [parseAddress(take(1)[0])] };
     case 'add guardian': return { tag: 'AddGuardian', values: [parseAddress(take(1)[0])] };
     case 'remove guardian': return { tag: 'RemoveGuardian', values: [parseAddress(take(1)[0])] };
     case 'remove minter': return { tag: 'RemoveMinter', values: [parseAddress(take(1)[0])] };
     case 'remove compliance': take(0); return { tag: 'RemoveCompliance' };
+    case 'remove auditor': take(0); return { tag: 'RemoveAuditor' };
+    case 'pin minter': {
+      const [address, to] = take(2);
+      return { tag: 'PinMinter', values: [parseAddress(address), parseAddress(to)] };
+    }
+    case 'unpin minter': return { tag: 'UnpinMinter', values: [parseAddress(take(1)[0])] };
     default: throw new BadInput(`"${what}" is not a change`);
   }
 }
@@ -109,12 +119,16 @@ export function describeChange(change: Change): string {
     case 'Delay': return `set delay ${formatDuration(change.values[0])}`;
     case 'SetMinter': return `set minter ${change.values[0]} ${formatAmount(change.values[1])}`;
     case 'SetCompliance': return `set compliance ${change.values[0]}`;
+    case 'SetAuditor': return `set auditor ${change.values[0]}`;
     case 'TransferOwner': return `set owner ${change.values[0]}`;
     case 'HandOver': return `set asset-admin ${change.values[0]}`;
     case 'AddGuardian': return `add guardian ${change.values[0]}`;
     case 'RemoveGuardian': return `remove guardian ${change.values[0]}`;
     case 'RemoveMinter': return `remove minter ${change.values[0]}`;
     case 'RemoveCompliance': return 'remove compliance';
+    case 'RemoveAuditor': return 'remove auditor';
+    case 'PinMinter': return `pin minter ${change.values[0]} ${change.values[1]}`;
+    case 'UnpinMinter': return `unpin minter ${change.values[0]}`;
   }
 }
 

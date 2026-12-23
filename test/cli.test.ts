@@ -98,5 +98,8 @@ test('the example setup is complete once addresses are filled in', async () => {
   assert.equal(setup.window, 86_400n);
   assert.equal(setup.guardians.length, 3);
   assert.deepEqual(minters.map(([, limit]) => limit), [7_500_000_000_000n, 2_500_000_000_000n]);
+  assert.deepEqual(minters.map(([, , to]) => to !== undefined), [false, true]);
+  assert.equal(setup.timing.fresh, 604_800n);
+  assert.ok(setup.auditor);
   assert.throws(() => readSetup(example, () => ''), /not a/);
 });

@@ -1,7 +1,7 @@
 {
   "ranAt": "2026-12-23T22:09:30.134Z",
   "codeHash": "058825faf7d6bf80a0546501f7994eeaabb6b0c1369af2fbd0aad046c1029c61",
-  "flows": [
+  "stories": [
     {
       "name": "everyday",
       "title": "Everyday minting",

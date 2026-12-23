@@ -1,6 +1,6 @@
 /**
- * What happens to an asset under Ceiling over its life, one story per flow.
- * Every flow makes its own asset, switches it with the real tool and runs on
+ * What happens to an asset under Ceiling over its life, told as stories.
+ * Every story makes its own asset, switches it with the real tool and runs on
  * testnet. Waits are cut to seconds. A real issuer would use days.
  */
 import { Asset, AuthClawbackEnabledFlag, AuthRequiredFlag, AuthRevocableFlag, type AuthFlag, Keypair, Operation } from '@stellar/stellar-sdk';
@@ -13,9 +13,9 @@ import { type Change, parseAmount } from './text.ts';
 import { approvalLine, parseApprovals, Watcher } from './watch.ts';
 
 const DAY = 86_400n;
-const TIMING = { delay: 30n, min_delay: 30n, grace: 900n, pause: 120n, recovery: 60n };
+const TIMING = { delay: 30n, min_delay: 30n, grace: 900n, pause: 120n, recovery: 60n, fresh: DAY };
 
-export interface Flow {
+export interface Story {
   name: string;
   title: string;
   /** Who this happens to and why, in one sentence. */
@@ -113,7 +113,7 @@ async function deploy(
     timing: TIMING,
     ...more,
   };
-  return build.deploy(keys.owner, setup, [[address('minter'), parseAmount(minterLimit)]]);
+  return build.deploy(keys.owner, setup, [[address('minter'), parseAmount(minterLimit), undefined]]);
 }
 
 /** An asset that has been live for a moment and is then put under Ceiling. */
@@ -140,7 +140,7 @@ export async function makeFund(tape: Tape, build: CeilingBuild, options: Options
   return new Fund(asset, ceiling, keys);
 }
 
-export const FLOWS: Flow[] = [
+export const STORIES: Story[] = [
   {
     name: 'everyday',
     title: 'Everyday minting',

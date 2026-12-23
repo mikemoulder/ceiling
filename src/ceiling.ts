@@ -9,6 +9,8 @@ export interface Timing {
   grace: bigint;
   pause: bigint;
   recovery: bigint;
+  /** How long an auditor's confirmation counts. */
+  fresh: bigint;
 }
 
 export interface Setup {
@@ -16,10 +18,23 @@ export interface Setup {
   owner: string;
   guardians: string[];
   compliance?: string;
+  /** Confirms how many units are backed. Without one, backing is not checked. */
+  auditor?: string;
   window: bigint;
   mint: bigint;
   clawback: bigint;
   timing: Timing;
+}
+
+/** A minter, its own limit, and the only address it may mint to, if there is one. */
+export type MinterSetup = [address: string, limit: bigint, to: string | undefined];
+
+export interface Backing {
+  /** Units that Ceiling has ever created. */
+  minted: bigint;
+  /** Units that it may have created in total. */
+  confirmed: bigint;
+  fresh_until: bigint;
 }
 
 export interface Room {
@@ -37,6 +52,8 @@ export interface Status {
   window: bigint;
   mint: Room;
   clawback: Room;
+  auditor?: string;
+  backing: Backing;
   timing: Timing;
   paused_until: bigint;
   /** How many addresses have ever been able to queue. */
@@ -108,7 +125,7 @@ export class CeilingBuild {
     if (!outcome.ok && !(await present())) must(outcome, 'upload Ceiling');
   }
 
-  async deploy(from: Sender, setup: Setup, minters: [string, bigint][]): Promise<Ceiling> {
+  async deploy(from: Sender, setup: Setup, minters: MinterSetup[]): Promise<Ceiling> {
     await this.upload(from);
     const operation = Op.createCustomContract({
       address: new Address(addressOf(from)),
@@ -177,6 +194,11 @@ export class Ceiling {
   /** What a minter can still mint now, or null if it is not a minter. */
   async minterRoom(minter: string): Promise<Room | null> {
     return ((await read(this.id, 'minter_room', [new Address(minter).toScVal()])) as Room | undefined) ?? null;
+  }
+
+  /** The only address a minter may mint to, or null if it is free. */
+  async pinnedTo(minter: string): Promise<string | null> {
+    return ((await read(this.id, 'pinned_to', [new Address(minter).toScVal()])) as string | undefined) ?? null;
   }
 
   /** When `amount` will fit, in seconds since 1970. Null if it never will. */

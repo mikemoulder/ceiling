@@ -3,7 +3,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { Asset, Keypair, StrKey } from '@stellar/stellar-sdk';
 import { build } from '../scripts/build.ts';
-import { Ceiling, type Operation, type Setup } from './ceiling.ts';
+import { Ceiling, type MinterSetup, type Operation, type Setup } from './ceiling.ts';
 import { judge, snapshot } from './mint-paths.ts';
 import { fund, ledgerTime, MAINNET, must, type Outcome, Refused, TESTNET, txLink } from './network.ts';
 import { switchOver } from './switch.ts';
@@ -91,11 +91,13 @@ interface SetupFile {
   owner: string;
   guardians: string[];
   compliance?: string;
+  auditor?: string;
   window: string;
   mintLimit: string;
   clawbackLimit: string;
   timing: Record<keyof Setup['timing'], string>;
-  minters: Record<string, string>;
+  /** A limit, or a limit and the only address it may mint to. */
+  minters: Record<string, string | { limit: string; to: string }>;
 }
 
 export function readSetup(text: string, contractId: (asset: Asset) => string) {
@@ -105,6 +107,7 @@ export function readSetup(text: string, contractId: (asset: Asset) => string) {
     owner: parseAddress(file.owner),
     guardians: file.guardians.map(parseAddress),
     ...(file.compliance && { compliance: parseAddress(file.compliance) }),
+    ...(file.auditor && { auditor: parseAddress(file.auditor) }),
     window: parseDuration(file.window),
     mint: parseAmount(file.mintLimit),
     clawback: parseAmount(file.clawbackLimit),
@@ -114,9 +117,13 @@ export function readSetup(text: string, contractId: (asset: Asset) => string) {
       grace: parseDuration(file.timing.grace),
       pause: parseDuration(file.timing.pause),
       recovery: parseDuration(file.timing.recovery),
+      fresh: parseDuration(file.timing.fresh),
     },
   };
-  const minters = Object.entries(file.minters).map(([a, limit]): [string, bigint] => [parseAddress(a), parseAmount(limit)]);
+  const minters = Object.entries(file.minters).map(([address, given]): MinterSetup => {
+    const { limit, to } = typeof given === 'string' ? { limit: given } : given;
+    return [parseAddress(address), parseAmount(limit), to === undefined ? undefined : parseAddress(to)];
+  });
   return { setup, minters };
 }
 
@@ -190,11 +197,16 @@ export const COMMANDS: Record<string, Command> = {
       say(`${'In control'.padEnd(12)}${s.in_control ? 'yes' : 'NO. The asset has another admin'}`);
       room('Mint', s.mint);
       room('Clawback', s.clawback);
+      if (s.auditor) {
+        const { minted, confirmed, fresh_until } = s.backing;
+        say(`${'Backing'.padEnd(12)}${formatAmount(confirmed)} confirmed until ${local(fresh_until)}, ${formatAmount(minted)} created`);
+      }
       say(`${'Delay'.padEnd(12)}${formatDuration(s.timing.delay)}`);
       say(`${'Paused'.padEnd(12)}${s.paused_until > 0n ? `until ${local(s.paused_until)}` : 'no'}`);
       say(`${'Owner'.padEnd(12)}${s.owner}`);
       for (const guardian of s.guardians) say(`${'Guardian'.padEnd(12)}${guardian}`);
       if (s.compliance) say(`${'Compliance'.padEnd(12)}${s.compliance}`);
+      if (s.auditor) say(`${'Auditor'.padEnd(12)}${s.auditor}`);
     },
   },
   pending: {
@@ -215,6 +227,8 @@ export const COMMANDS: Record<string, Command> = {
       const ceiling = ceilingFrom(options);
       const room = await ceiling.minterRoom(parseAddress(minter));
       if (!room) throw new Refused('That address is not a minter');
+      const to = await ceiling.pinnedTo(minter!);
+      if (to) say(`It can only mint to ${to}`);
       const at = await ceiling.mintableAt(minter!, parseAmount(amount!));
       say(`Its own limit has ${formatAmount(room.available)} left of ${formatAmount(room.limit)}`);
       say(at === null ? 'That amount is over the limit and has to be queued' : `Fits from ${local(at)}`);
@@ -286,11 +300,17 @@ export const COMMANDS: Record<string, Command> = {
   'request-clawback': queueing('request-clawback AMOUNT FROM', 'Queue a clawback of any size',
     (officer, [amount, from]) => ['request_clawback', { officer, from: parseAddress(from), amount: parseAmount(amount!) }]),
 
+  // Auditor
+  confirm: simple('confirm TOTAL', 'Confirm how many units may have been created in total, ever', 1,
+    (auditor, [total]) => ['confirm', { auditor, total: parseAmount(total!) }], 'Confirmed'),
+
   // Owner
-  set: change('set', 'mint-limit N | clawback-limit N | delay 2d | minter G… N | compliance G… | owner G… | asset-admin G…',
+  set: change('set', 'mint-limit N | clawback-limit N | delay 2d | minter G… N | compliance G… | auditor G… | owner G… | asset-admin G…',
     'Change a setting. Less power applies at once, more power is queued'),
   add: change('add', 'guardian G…', 'Queue a new guardian'),
-  remove: change('remove', 'minter G… | compliance | guardian G…', 'Take a role away'),
+  remove: change('remove', 'minter G… | compliance | auditor | guardian G…', 'Take a role away'),
+  pin: change('pin', 'minter G… TO', 'Let a minter mint to one address only'),
+  unpin: change('unpin', 'minter G…', 'Queue letting a minter mint to anyone'),
 
   // Guardian
   veto: {
@@ -352,7 +372,8 @@ const GROUPS: [string, string[]][] = [
   ['Issuer', ['keygen', 'fund', 'deploy', 'switch']],
   ['Minter', ['mint', 'request-mint']],
   ['Compliance', ['freeze', 'unfreeze', 'clawback', 'request-clawback']],
-  ['Owner', ['set', 'add', 'remove']],
+  ['Auditor', ['confirm']],
+  ['Owner', ['set', 'add', 'remove', 'pin', 'unpin']],
   ['Guardian', ['veto', 'pause', 'unpause', 'revoke-minter', 'revoke-compliance', 'recover', 'watch']],
 ];
 
