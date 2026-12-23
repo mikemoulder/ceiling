@@ -4,8 +4,9 @@ import { parseArgs } from 'node:util';
 import { Asset, Keypair, StrKey } from '@stellar/stellar-sdk';
 import { build } from '../scripts/build.ts';
 import { Ceiling, type MinterSetup, type Operation, type Setup } from './ceiling.ts';
+import { history } from './history.ts';
 import { judge, snapshot } from './mint-paths.ts';
-import { fund, ledgerTime, MAINNET, must, type Outcome, Refused, TESTNET, txLink } from './network.ts';
+import { fund, ledgerTime, MAINNET, must, type Outcome, Refused, soroban, TESTNET, txLink } from './network.ts';
 import { switchOver } from './switch.ts';
 import {
   BadInput,
@@ -16,7 +17,7 @@ import {
   parseChange,
   parseDuration,
 } from './text.ts';
-import { approvalLine, parseApprovals, type Report, Watcher } from './watch.ts';
+import { approvalLine, objectionsNeeded, parseApprovals, type Report, Watcher } from './watch.ts';
 
 const OPTIONS = {
   key: { type: 'string', multiple: true },
@@ -212,13 +213,24 @@ export const COMMANDS: Record<string, Command> = {
   pending: {
     usage: 'pending', help: 'What is queued, and when it can run', words: 0,
     async run(_, options) {
-      const [open, now] = await Promise.all([ceilingFrom(options).pending(), ledgerTime()]);
+      const ceiling = ceilingFrom(options);
+      const [open, now, { guardians }] = await Promise.all([ceiling.pending(), ledgerTime(), ceiling.status()]);
       const live = [...open].filter(([, op]: [number, Operation]) => now <= op.expires_at);
       if (live.length === 0) say('Nothing is queued');
       for (const [id, op] of live) {
         const when = now >= op.ready_at ? 'can run now' : `can run in ${formatDuration(op.ready_at - now)}`;
-        say(`${approvalLine(id, op)}\n    ${when}, ${op.vetoes.length} objection(s)`);
+        say(`${approvalLine(id, op)}\n    ${when}, ${op.vetoes.length} of ${objectionsNeeded(op.action, guardians.length)} objection(s)`);
       }
+    },
+  },
+  history: {
+    usage: 'history', help: 'What happened in the last week, with transactions', words: 0,
+    async run(_, options) {
+      const { oldestLedger } = await soroban.getHealth();
+      // A little later than the oldest, which the server is about to forget.
+      const { found } = await history(ceilingFrom(options).id, oldestLedger + 100);
+      if (found.length === 0) say('Nothing happened in the last week');
+      for (const { at, text, hash } of found) say(`${local(BigInt(at))}  ${text}\n    ${txLink(hash)}`);
     },
   },
   room: {
@@ -368,7 +380,7 @@ export const COMMANDS: Record<string, Command> = {
 };
 
 const GROUPS: [string, string[]][] = [
-  ['Anyone', ['status', 'pending', 'room', 'execute', 'scan']],
+  ['Anyone', ['status', 'pending', 'history', 'room', 'execute', 'scan']],
   ['Issuer', ['keygen', 'fund', 'deploy', 'switch']],
   ['Minter', ['mint', 'request-mint']],
   ['Compliance', ['freeze', 'unfreeze', 'clawback', 'request-clawback']],

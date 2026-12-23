@@ -11,7 +11,7 @@
 import type { Keypair } from '@stellar/stellar-sdk';
 import type { Ceiling, Operation } from './ceiling.ts';
 import type { Outcome } from './network.ts';
-import { describeAction, formatDuration } from './text.ts';
+import { type Action, describeAction, formatDuration } from './text.ts';
 
 export type Decision =
   /** Approved word for word. */
@@ -26,6 +26,15 @@ export type Decision =
   | 'own-removal';
 
 export const approvalLine = (id: number, operation: Operation) => `${id} ${describeAction(operation.action)}`;
+
+/** How many guardians must object to stop an operation. Mirrors `veto` in the contract. */
+export function objectionsNeeded(action: Action, guardians: number): number {
+  if (action.kind === 'recover') return Math.ceil(guardians / 2);
+  if (action.kind !== 'change') return 1;
+  // The guardian it is about cannot object, so half of the others will do.
+  if (action.change.tag === 'RemoveGuardian') return Math.floor(guardians / 2);
+  return action.change.tag === 'AddGuardian' ? Math.ceil(guardians / 2) : 1;
+}
 
 /** One approval per line. Everything after `#` is a note. */
 export function parseApprovals(text: string): Set<string> {

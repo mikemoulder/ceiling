@@ -4,7 +4,7 @@ import { Keypair } from '@stellar/stellar-sdk';
 import type { Operation, Status } from '../src/ceiling.ts';
 import type { Outcome } from '../src/network.ts';
 import type { Action } from '../src/text.ts';
-import { approvalLine, decide, parseApprovals, type Report, Watcher } from '../src/watch.ts';
+import { approvalLine, decide, objectionsNeeded, parseApprovals, type Report, Watcher } from '../src/watch.ts';
 
 const guardian = Keypair.random();
 const me = guardian.publicKey();
@@ -35,6 +35,16 @@ test('it does not vote twice, or on its own removal', () => {
   const removal = (who: string): Action => ({ kind: 'change', change: { tag: 'RemoveGuardian', values: [who] } });
   assert.equal(decide(1, operation(removal(me)), new Set(), 990n, 100n, me), 'own-removal');
   assert.equal(decide(1, operation(removal(other)), new Set(), 990n, 100n, me), 'object');
+});
+
+test('how many objections it takes', () => {
+  const change = (tag: 'AddGuardian' | 'RemoveGuardian' | 'HandOver'): Action => ({ kind: 'change', change: { tag, values: [other] } });
+  const needed = (action: Action) => [3, 4, 5, 9].map((guardians) => objectionsNeeded(action, guardians));
+  assert.deepEqual(needed(mint(5n)), [1, 1, 1, 1]);
+  assert.deepEqual(needed(change('HandOver')), [1, 1, 1, 1]);
+  assert.deepEqual(needed(change('AddGuardian')), [2, 2, 3, 5]);
+  assert.deepEqual(needed({ kind: 'recover', owner: other }), [2, 2, 3, 5]);
+  assert.deepEqual(needed(change('RemoveGuardian')), [1, 2, 2, 4]);
 });
 
 /** Stands in for the network. */

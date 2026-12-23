@@ -228,4 +228,4 @@ async function beganAfter(account: string, ledger: number, { horizon }: Network)
 const GENESIS_LEDGERS = 2;
 
 /** An event cursor starts with a 64-bit id whose top half is the ledger. */
-const cursorLedger = (cursor: string) => Number(BigInt(cursor.split('-')[0]!) >> 32n);
+export const cursorLedger = (cursor: string) => Number(BigInt(cursor.split('-')[0]!) >> 32n);
