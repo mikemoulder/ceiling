@@ -3,7 +3,8 @@
 //! # Guarantee
 //!
 //! The amounts accepted inside **any** interval of `secs` seconds never add up
-//! to more than the limit in force at the last acceptance in that interval. Not just calendar-aligned intervals.
+//! to more than the limit in force at the last acceptance in that interval. Not
+//! just calendar-aligned intervals. `proofs.rs` proves it for all inputs.
 //!
 //! A counter that resets every period does not have this property: spending the
 //! whole limit just before a reset and again just after it moves twice the
@@ -16,6 +17,9 @@
 //! touch `BUCKETS + 1` buckets. The meter always counts all of them. That makes
 //! it conservative: capacity comes back up to one bucket late, never early.
 #![no_std]
+
+#[cfg(kani)]
+mod proofs;
 
 /// Resolution of the window.
 pub const BUCKETS: u64 = 24;
@@ -45,6 +49,16 @@ pub struct Meter {
     pub slots: [i128; SLOTS],
 }
 
+/// How many buckets to clear, counting back from `index`, when time moves there.
+fn steps(head: u64, index: u64) -> u64 {
+    (index - head).min(SLOTS as u64)
+}
+
+/// Where a bucket is kept.
+fn slot(bucket: u64) -> usize {
+    (bucket % SLOTS as u64) as usize
+}
+
 impl Meter {
     pub fn new(now: u64, limit: i128, secs: u64) -> Result<Self, MeterError> {
         check_config(limit, secs)?;
@@ -69,9 +83,8 @@ impl Meter {
     /// Drops the buckets that have left the window by `now`.
     fn roll(&mut self, now: u64) {
         let index = self.index(now);
-        let steps = (index - self.head).min(SLOTS as u64);
-        for step in 0..steps {
-            self.slots[((index - step) % SLOTS as u64) as usize] = 0;
+        for step in 0..steps(self.head, index) {
+            self.slots[slot(index - step)] = 0;
         }
         self.head = index;
     }
@@ -99,7 +112,7 @@ impl Meter {
             return Err(MeterError::OverLimit);
         }
         self.roll(now);
-        self.slots[(self.head % SLOTS as u64) as usize] += amount;
+        self.slots[slot(self.head)] += amount;
         Ok(())
     }
 
