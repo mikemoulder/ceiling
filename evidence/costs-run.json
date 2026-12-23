@@ -1,7 +1,7 @@
 {
-  "ranAt": "2026-12-23T22:13:47.752Z",
-  "codeHash": "058825faf7d6bf80a0546501f7994eeaabb6b0c1369af2fbd0aad046c1029c61",
-  "ceiling": "CBRJ3NAMHPH7UK3BLTAJJNLGKQ5WVRHKD3HVY4O7PED6DUT7U777KIC5",
+  "ranAt": "2026-12-23T23:22:31.993Z",
+  "codeHash": "dc1c503aac110e4599a633d04ef4fc3bf558f690c888333b75cad1e5b45cfcc0",
+  "ceiling": "CA7CLF6BA7ZZ2IJ7SOI7DWSJIN35BIDNOS6ARKSWFTTJ4BYIAWXAJUQL",
   "limits": {
     "instructions": 400000000,
     "written": 132096,
@@ -10,73 +10,73 @@
   "calls": [
     {
       "label": "Mint",
-      "instructions": 1491291,
-      "written": 1656,
-      "entries": 3,
-      "feeXlm": 0.0014307
+      "instructions": 1695148,
+      "written": 1876,
+      "entries": 4,
+      "feeXlm": 0.0015868
     },
     {
       "label": "Claw back",
-      "instructions": 1193088,
+      "instructions": 1210400,
       "written": 832,
       "entries": 2,
-      "feeXlm": 0.0012411
+      "feeXlm": 0.0012417
     },
     {
       "label": "Freeze",
-      "instructions": 871252,
+      "instructions": 884060,
       "written": 116,
       "entries": 1,
-      "feeXlm": 0.0010871
+      "feeXlm": 0.0010875
     },
     {
       "label": "Lower a limit",
-      "instructions": 1123969,
+      "instructions": 1146795,
       "written": 712,
       "entries": 1,
-      "feeXlm": 0.0009018
+      "feeXlm": 0.0009025
     },
     {
       "label": "Run a queued mint",
-      "instructions": 1277475,
-      "written": 320,
-      "entries": 3,
-      "feeXlm": 0.0013535
+      "instructions": 1482758,
+      "written": 524,
+      "entries": 4,
+      "feeXlm": 0.001509
     },
     {
       "label": "Veto",
-      "instructions": 1038861,
+      "instructions": 1060179,
       "written": 204,
       "entries": 2,
-      "feeXlm": 0.0010228
+      "feeXlm": 0.0010235
     },
     {
       "label": "Pause",
-      "instructions": 978207,
-      "written": 1348,
+      "instructions": 998456,
+      "written": 1376,
       "entries": 2,
-      "feeXlm": 0.0548714
+      "feeXlm": 0.0548732
     },
     {
       "label": "Revoke a minter",
-      "instructions": 1135199,
-      "written": 976,
+      "instructions": 1160182,
+      "written": 992,
       "entries": 2,
-      "feeXlm": 0.0011118
+      "feeXlm": 0.0011133
     },
     {
       "label": "Vote for a new owner",
-      "instructions": 1027826,
+      "instructions": 1075442,
       "written": 276,
       "entries": 1,
-      "feeXlm": 0.0539364
+      "feeXlm": 0.0539378
     },
     {
       "label": "Read the status",
-      "instructions": 1356024,
+      "instructions": 1492729,
       "written": 0,
       "entries": 0,
-      "feeXlm": 0.0010292
+      "feeXlm": 0.0011006
     }
   ]
 }

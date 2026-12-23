@@ -1,8 +1,8 @@
 {
-  "ranAt": "2026-12-23T22:16:26.304Z",
+  "ranAt": "2026-12-23T23:16:31.401Z",
   "assets": [
-    "FUND:GBLV3RTLTVWNNOMMM575ACARBZPTL2XIA2BT7IS6W4SSFINFH75BSU4U",
-    "FUND:GANVQ5L4BE2TBXH7FYCDWQ2D6RNN6GKOJHIV2SQBBNW7QJ6H3GXOGOL6"
+    "FUND:GDMKQDZ3R73P7HCLGMUY7BQGYLY356FTHSOHFJYFKKKKHOO7XTW4C2OB",
+    "FUND:GCXGEVJXNUDJW27QTD4VYLOAHJS6NVWSRYHJTRDNMKRL6G5IG3LQOYWS"
   ],
   "hand": {
     "master key": {
@@ -11,16 +11,16 @@
     },
     "open sell offer": {
       "ok": true,
-      "hash": "6e714a254b35e74582b3011016b4db573c3366af70e04afb3ebbd0d84fcc021d"
+      "hash": "33c9fca4b7884e903e5752cdf8c5415dc7ae74cdc8cf442d3d849fc51920facc"
     },
     "old allowance": {
       "ok": true,
-      "hash": "3c8732969e9bae43657f7173fd532fb05967d9734d002f790d129889be19b635",
+      "hash": "406df65daca2a4151e6c37ee9e7b0d63b24dfab78a1a00aed567a23867643c5f",
       "value": null
     },
     "hash signer": {
       "ok": true,
-      "hash": "52380aa360305c090a69c9fa4422b4cdddbeca28632c90bce851bc2b2af90937"
+      "hash": "440ee7191304b4581cb253a13be19b5d65befb994eec2e6fc551b2dc5b2caf26"
     }
   },
   "tool": {
@@ -53,24 +53,24 @@
   ],
   "steps": [
     {
-      "what": "Revoke the allowance of GA4YAISQJWGNNM424XLB2FWN43QSFQUSBBNCXU4LJZDROEPPQKLPT3OD",
-      "hash": "89555d03eb09fc915f561a4239941e623d59c175e0f78a597adfdca72f9cf886"
+      "what": "Revoke the allowance of GA3LSVDWH3C7OZSXO2DA362PT6OK57GC5EA5WIX7BPESABEXBZUUWIP2",
+      "hash": "7933260b6b79358e67f91a2d05b4e0ff3db51656c9630ba5a0f2242f774e304b"
     },
     {
       "what": "Hand the admin role to Ceiling",
-      "hash": "c7852d2f1773fd5038f649c804aeae6cca1ca676290abd81c4cd7914da63d495"
+      "hash": "b3e8dbd3f800d0d897106115133e60add5812f217ec72a8599ce61f7904d7dcc"
     },
     {
       "what": "Take sole control of the issuer account",
-      "hash": "b3f4190450eecca477afffbd9103109f3858fcf13a53129093134dd314889d51"
+      "hash": "5467bba91be89aba124ce4f3827649840d9cbb194d76c14bbde474c464aa13aa"
     },
     {
       "what": "Take sole control of the issuer account",
-      "hash": "40f4dbd2e4a54c6027630d9f25299bd64be54abae125d4946f0547507bb4b1e2"
+      "hash": "a089d099db0e4f84dec7b3136e873b03955b5196c7b78133aac3c660ee6cfa85"
     },
     {
       "what": "Lock the issuer account for good",
-      "hash": "9e281f3eeca3398dc674dab8a8a37143a6a360214c49e50106306dd36d35a4d2"
+      "hash": "b02d8c50e7a6cae9a57746d29266ab2d6f475765cb6ac9602b9540408a8d2368"
     }
   ]
 }

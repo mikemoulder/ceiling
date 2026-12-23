@@ -35,11 +35,14 @@ and one of three guardian keys. In every state it reaches, the search checks:
 - **Safety.** No more than the limit was created in any window.
 - **Repair.** The honest guardians can still take the thief's keys out of power.
 
-Five moves give 369,605 different states, which `cargo test` covers. Six give
-3,989,137. Run those with `CEILING_DEPTH=6`. Two tests make sure that the search
-can find trouble at all: when no guardian is watching it finds the theft in four
-moves, and with half of the guardians it finds the takeover that the threat
-model admits.
+It runs twice: once for the basic setup, and once with an auditor and a pinned
+minter, where the thief also tries to open those two locks.
+
+Five moves give 370,414 and 2,112,267 different states, which `cargo test`
+covers. Six give 4,001,868 for the basic setup. Run it with `CEILING_DEPTH=6`.
+Tests make sure that the search can find trouble at all: when no guardian is
+watching it finds the theft in four moves, and with half of the guardians it
+finds the takeover that the threat model admits.
 
 It cannot show anything about longer attacks, and it uses a few fixed amounts.
 
@@ -52,12 +55,24 @@ would only prove things about the model.
 
 ## Planted bugs
 
-[`planted_bugs.py`](../scripts/planted_bugs.py) breaks the code in 31 ways, one at
+[`planted_bugs.py`](../scripts/planted_bugs.py) breaks the code in 41 ways, one at
 a time, and requires a test to fail each time.
+
+## Usage flows
+
+[`flows`](../flows) holds 344 usage flows as plain text, made from 62
+patterns. The expected result of each step was written by hand, not copied from
+what the contract did. [One player](../contracts/ceiling/src/test/flows.rs) runs
+them against the contract in a test and [another](../src/flows.ts) on testnet.
+Neither assumes a signature: a step fails unless exactly the person who takes it
+may take it.
+
+They cover the situations somebody thought of. The searches above are there for
+the rest.
 
 ## The real network
 
-`npm run judge`, `npm run traps` and `npm run flows` run on testnet, with the
+`npm run judge`, `npm run traps`, `npm run stories` and `npm run flows` run on testnet, with the
 real asset contract, real fees and real clocks. The recorded runs are in
 [`evidence`](../evidence).
 

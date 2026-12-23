@@ -46,17 +46,17 @@ The same run works in a browser with `npm run dev`.
 The run recorded in [evidence/judge-run.json](evidence/judge-run.json), on testnet:
 
 - Ceiling contract:
-  [`CCVUOOGNKULSUBY3NNNZ2VZ4CAWFVGRFF7VTDBF4G4N7JLI5Z2PJAT7W`](https://stellar.expert/explorer/testnet/contract/CCVUOOGNKULSUBY3NNNZ2VZ4CAWFVGRFF7VTDBF4G4N7JLI5Z2PJAT7W)
-- Fund A: [a billion units printed with the issuer key](https://stellar.expert/explorer/testnet/tx/ca2ac52839d21a7ec7a78b49e262ba06b54791de76d57dde0f06ba8a05758d46)
-- Fund B: [a billion refused on the ledger, contract error 104, `OverLimit`](https://stellar.expert/explorer/testnet/tx/be16f0b3024ba5afdbfd9a23c7d32a7c4c402f9d98c1d3d21945eef2060169d0)
-- Fund B: [the daily limit of 1,000](https://stellar.expert/explorer/testnet/tx/de8fad75f88cee0dda0a3f661741ba623fc9bddc32d4a23741f5744a1c962f36)
-- Fund B: [one guardian cancels a queued billion](https://stellar.expert/explorer/testnet/tx/bde94827e7234fb8827b2d9c5de9ca2231d6febe5c537d68a8ba892f7dce5aa1)
+  [`CDPJKWX2SDW56FT6DP56XVTCGFKFZJXXPOVJ3RLV5M3LZWFFMVKRU23F`](https://stellar.expert/explorer/testnet/contract/CDPJKWX2SDW56FT6DP56XVTCGFKFZJXXPOVJ3RLV5M3LZWFFMVKRU23F)
+- Fund A: [a billion units printed with the issuer key](https://stellar.expert/explorer/testnet/tx/b9aba1c4199bce2dafb7b4a5c1df755974af45bb07166b18b8692ffe1c814f39)
+- Fund B: [a billion refused on the ledger, contract error 104, `OverLimit`](https://stellar.expert/explorer/testnet/tx/479502f40fbf1e2b93ba63422e487ca932a3693e4ddf919edf1a3d58aae3e8ea)
+- Fund B: [the daily limit of 1,000](https://stellar.expert/explorer/testnet/tx/2c06695766059079fa41ae3dc9533e0c28bbba70b954578db9b23b420c7381a0)
+- Fund B: [one guardian cancels a queued billion](https://stellar.expert/explorer/testnet/tx/37bf888d4281a18e085c925db2d8df09d2683a92c53369e015d3512e8376c090)
 
 ## How it works
 
 Ceiling is a Soroban contract that becomes the admin of the asset's own
 contract. The issuer account is then locked for good, so every new unit has to
-pass three rules.
+pass these rules.
 
 1. **Tightening is instant. Loosening waits.** The owner can cut a limit at
    once. Raising one waits in public, and any guardian can cancel it.
@@ -64,6 +64,14 @@ pass three rules.
    covers any 24 hours, not a calendar day, so there is no reset to wait for.
 3. **No single key can take over.** That includes the owner's and each
    guardian's. Guardians cannot create units at all.
+
+Two more locks are optional. They close at once and open only after the delay.
+
+- **Backing.** An auditor confirms how many units may exist in total. No mint can
+  pass that number, not even one that waited out the delay. A confirmation goes
+  stale after a set time, and then minting stops.
+- **Pinning.** A minter can be tied to one address, such as the issuer's vault.
+  Whoever steals that key can only fill the vault.
 
 There is no upgrade function. The only way out is to hand the admin role to
 another address, and that waits and can be cancelled like any other loosening.
@@ -91,17 +99,53 @@ npm run traps
 `npm run scan -- CODE:ISSUER` lists these paths for any testnet asset. Add
 `--mainnet` to read a mainnet one. The site has the same scanner.
 
-## Thirteen stories
+## 344 usage flows
+
+The folder [flows](flows) says in plain text who does what, in which order, and
+what must come of it:
+
+```text
+flow A minter key is stolen, {n} are gone, {g} revokes it
+  each n: 1 | 300 | 600
+  each g: guardian1 | guardian2 | guardian3
+  minter mint {n} thief => ok
+  minter request-mint 1000000 thief => queued a
+  {g} revoke-minter minter => ok
+  minter mint 1 thief => NotMinter
+  later delay
+  thief execute a => UnknownOperation
+  holds thief {n}
+```
+
+That pattern is nine flows, one for each combination. 62 patterns make 344
+flows: minting, theft, roles, compliance, backing and pinning. They are
+variations on those patterns, not 344 unrelated situations. The same files are
+played twice:
 
 ```sh
-npm run flows                    # all of them, about five minutes
-npm run flows -- race watcher    # only these
+cargo test -p ceiling flows      # against the contract, in seconds
+npm run flows                    # on testnet, about 20 minutes
+npm run flows -- pinned auditor  # only titles with one of these words
+```
+
+In both, every step is signed by the person who takes it and nobody else. On
+testnet each flow gets an asset and a contract of its own. The recorded run is in
+[evidence/flows-run.json](evidence/flows-run.json), and the site can search it.
+
+## Thirteen stories
+
+Longer ones, with the real switch-over, classic payments, a board that signs
+together, and a watcher that works at night.
+
+```sh
+npm run stories                    # all of them, about five minutes
+npm run stories -- race watcher    # only these
 ```
 
 Each story makes its own asset, switches it with the real tool, and stops if a
 step goes differently than written. A refusal must also have the right reason.
 The recorded run has 115 steps and 73 transactions, all in
-[evidence/flows-run.json](evidence/flows-run.json).
+[evidence/stories-run.json](evidence/stories-run.json).
 
 | Story | What it shows |
 | --- | --- |
@@ -147,6 +191,9 @@ npm run ceiling -- watch --approvals approved.txt --veto --ceiling C... --key gu
 It cancels whatever is not in the guardian's own file, word for word. If its
 key leaks, the thief can block and pause, but cannot create a single unit.
 
+Anyone can follow along. `status`, `pending` and `history` need no key, and the
+site shows the same live, for any Ceiling on testnet.
+
 ## What to look at
 
 | Where | What |
@@ -156,16 +203,18 @@ key leaks, the thief can block and pause, but cannot create a single unit.
 | [src/mint-paths.ts](src/mint-paths.ts) | Finds every way new units can be created |
 | [src/switch.ts](src/switch.ts) | Moves a live asset, safe against a thief who acts at the same time |
 | [src/watch.ts](src/watch.ts) | The guardian's watcher |
-| [src/flows.ts](src/flows.ts) | The thirteen stories |
+| [flows](flows) | The 344 usage flows, in plain text |
+| [src/stories.ts](src/stories.ts) | The thirteen stories |
 
 ## How we know it holds
 
 | | What is checked | Result |
 | --- | --- | --- |
 | Proofs | The arithmetic of the rolling limit, for all inputs, with [Kani](https://model-checking.github.io/kani/) | 5 of 5 hold |
-| Every attack | Every order of up to 5 moves by a thief with the owner key, every minter key and one of three guardian keys | 369,605 states, none unsafe, all repairable |
+| Every attack | Every order of up to 5 moves by a thief with the owner key, every minter key and one of three guardian keys | 370,414 states, and 2,112,267 with both optional locks on. None unsafe, all repairable |
 | Two versions | The contract against a [second description of the rules](crates/ceiling-model/src/lib.rs), call by call | Same answers, same state |
-| Planted bugs | 31 bugs, one at a time | A test fails for each |
+| Planted bugs | 41 bugs, one at a time | A test fails for each |
+| Usage flows | 344 flows, on the contract and on testnet | As written |
 | Testnet | The theft, the leftovers and thirteen stories | As written |
 
 This work found three real bugs in earlier versions. In the worst one, a thief
@@ -177,23 +226,24 @@ it cannot show, and what it found.
 cargo test                        # contract, limit, model and every attack. Needs Rust
 npm test                          # client, command line and watcher
 cargo kani -p ceiling-core        # the proofs. Needs Kani, takes a few minutes
-python3 scripts/planted_bugs.py   # takes about ten minutes
+python3 scripts/planted_bugs.py   # takes about 15 minutes
 npm run costs                     # what each call costs when Ceiling is full
 ```
 
-With nine guardians and every queue full, no call uses more than 1.3% of what
+With nine guardians and every queue full, no call uses more than 1.4% of what
 one transaction may use, and the dearest costs 0.055 XLM
 ([evidence/costs-run.json](evidence/costs-run.json)).
 
 The WebAssembly in `artifacts/` is what the commands deploy. Rebuild it with
 `stellar contract build --package ceiling --out-dir artifacts`. The hash should
-be `058825faf7d6bf80a0546501f7994eeaabb6b0c1369af2fbd0aad046c1029c61`.
+be `dc1c503aac110e4599a633d04ef4fc3bf558f690c888333b75cad1e5b45cfcc0`.
 
 ## What it does not do
 
 - It runs on **testnet only** and has **not been audited**. Do not put a real
   asset under it.
-- It limits new units. It does not check that they are backed.
+- It takes the auditor's word for what is backed. It cannot look into a bank
+  account, and without an auditor it does not check backing at all.
 - If all guardians sleep through the delay, a queued mint of any size goes
   through.
 - Half of the guardian keys together with the owner key can undo everything,

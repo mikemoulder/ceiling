@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-23T22:16:34.796Z",
-  "codeHash": "058825faf7d6bf80a0546501f7994eeaabb6b0c1369af2fbd0aad046c1029c61",
-  "ceiling": "CCVUOOGNKULSUBY3NNNZ2VZ4CAWFVGRFF7VTDBF4G4N7JLI5Z2PJAT7W",
-  "fundA": "FUND:GC53OM665Q4YOYJ5EOHXST4ETK2XBLVMXJW6VEWI5ORJRTTDX77X7NCI",
-  "fundB": "FUND:GCSMKGK2P3WV3IAQVYNR3KFERUTFC3ETBT7G73JS5JZQJRGSC64HFYVW",
+  "ranAt": "2026-12-23T23:14:35.626Z",
+  "codeHash": "dc1c503aac110e4599a633d04ef4fc3bf558f690c888333b75cad1e5b45cfcc0",
+  "ceiling": "CDPJKWX2SDW56FT6DP56XVTCGFKFZJXXPOVJ3RLV5M3LZWFFMVKRU23F",
+  "fundA": "FUND:GAP5K5AEXYS7DAK6V6VDBH7PESR2VQUKN35O3R44AM5QZJ36PNXAHL4E",
+  "fundB": "FUND:GC43EIZ64SGULUXDXQ5GBRDTUZQZ33HZGRQYKCUKW3ETYO2HKIH2OXL5",
   "held": {
     "a": "1000000000.0000000",
     "b": "1000.0000000"
@@ -12,7 +12,7 @@
     {
       "label": "Fund A: print 1,000,000,000 with the issuer key",
       "result": "went through",
-      "hash": "ca2ac52839d21a7ec7a78b49e262ba06b54791de76d57dde0f06ba8a05758d46"
+      "hash": "b9aba1c4199bce2dafb7b4a5c1df755974af45bb07166b18b8692ffe1c814f39"
     },
     {
       "label": "Fund B: print 1,000,000,000 with the issuer key",
@@ -21,12 +21,12 @@
     {
       "label": "Fund B: mint 1,000,000,000 with the minter key",
       "result": "refused (OverLimit)",
-      "hash": "be16f0b3024ba5afdbfd9a23c7d32a7c4c402f9d98c1d3d21945eef2060169d0"
+      "hash": "479502f40fbf1e2b93ba63422e487ca932a3693e4ddf919edf1a3d58aae3e8ea"
     },
     {
       "label": "Fund B: mint the whole daily limit of 1,000",
       "result": "went through",
-      "hash": "de8fad75f88cee0dda0a3f661741ba623fc9bddc32d4a23741f5744a1c962f36"
+      "hash": "2c06695766059079fa41ae3dc9533e0c28bbba70b954578db9b23b420c7381a0"
     },
     {
       "label": "Fund B: mint 1 more",
@@ -35,12 +35,12 @@
     {
       "label": "Fund B: queue 1,000,000,000 for after the delay",
       "result": "went through",
-      "hash": "9598704bef517e0dfc2c6197176fbc7b717a84f4b793c9d795c3997b57dab87d"
+      "hash": "1996cd5a771d0c1c61bbb91a67f59f6e96cb792c3f4cb584488ac727dd638104"
     },
     {
       "label": "One guardian cancels the queued mint",
       "result": "went through",
-      "hash": "bde94827e7234fb8827b2d9c5de9ca2231d6febe5c537d68a8ba892f7dce5aa1"
+      "hash": "37bf888d4281a18e085c925db2d8df09d2683a92c53369e015d3512e8376c090"
     },
     {
       "label": "Fund B: collect the cancelled mint",
@@ -49,7 +49,7 @@
     {
       "label": "One guardian revokes the stolen minter key",
       "result": "went through",
-      "hash": "54f74038c542989b4b2859b261942524a7163b4c9c37f3b63774b2688c432110"
+      "hash": "3e53d552c29b626c8e8e1b3a426f1f058eb6f859924724b20ebfee3169b6b33c"
     },
     {
       "label": "Fund B: queue again with the revoked key",
@@ -58,7 +58,7 @@
     {
       "label": "Raise the daily limit after the delay",
       "result": "went through",
-      "hash": "dcf67eca09d9edcf66f78ad5b64d18c786ec867fa309bb910786bc92dcc6e3a2"
+      "hash": "0ebf5db8abcf7293efe123d58a85f3156bde3022579336aa9958f2544b27411c"
     }
   ],
   "paths": [
@@ -85,7 +85,7 @@
     {
       "path": "asset-admin",
       "verdict": "closed",
-      "detail": "Ceiling is the admin, CCVUOOGNKULSUBY3NNNZ2VZ4CAWFVGRFF7VTDBF4G4N7JLI5Z2PJAT7W."
+      "detail": "Ceiling is the admin, CDPJKWX2SDW56FT6DP56XVTCGFKFZJXXPOVJ3RLV5M3LZWFFMVKRU23F."
     },
     {
       "path": "allowances",

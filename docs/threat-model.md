@@ -30,6 +30,8 @@ is queued in public for `D`, and it goes through if no guardian objects.
 | Every minter | `L` per window | Guardians revoke them, or pause |
 | Owner | Nothing is created. Can tighten: cut limits to zero, remove minters, lengthen the delay up to `recovery` | A strict majority of guardians replaces the owner after `recovery` |
 | Owner and every minter | `L` per window | As above |
+| A minter that is pinned | Its limit goes to the pinned address, nowhere else | Any one guardian revokes it, at once |
+| Auditor | Nothing is created. Can stop all minting, or confirm too much, which leaves the limits as the only bound | The owner replaces it after the delay |
 | One guardian | Nothing is created. Can veto, revoke operators, and pause half of the time | The owner removes it. It cannot vote on that |
 | Compliance officer | Freeze or unfreeze holders. Burn up to the clawback limit per window, and queue larger burns that any guardian can cancel | Any one guardian revokes it, at once. Holders it froze stay frozen until a new officer is appointed |
 | Half of the guardians and the owner | Everything, slowly: they can outvote the rest on removing a guardian, then loosen freely | Nothing. This is the trust assumption |
@@ -49,6 +51,13 @@ is queued in public for `D`, and it goes through if no guardian objects.
 - **Queued mints and clawbacks are not metered.** They are bounded by the delay and a single
   veto instead. If every guardian sleeps through `D`, a queued mint of any size
   goes through.
+- **An auditor confirms a total, not an increase.** "500 more" would mean
+  something else depending on which mints arrived first. The total counts all
+  units Ceiling ever created, so it never goes down, not even after a clawback.
+- **Removing the auditor waits.** It turns a check off, so it counts as loosening.
+  So does naming a new one, whose confirmation starts from zero.
+- **A pin outlives the role.** Removing and re-adding a minter keeps its pin, and
+  a mint that was queued before the pin has to respect it as well.
 - **A pause does not shield guardians.** Changes to the guardians and owner
   recovery still execute, so a stolen guardian key cannot pause its own removal.
 - **Pauses are held per guardian.** One guardian ending its pause does not end
@@ -81,7 +90,8 @@ allowances and extra signers can all create units after the master key is dead.
 ## Out of scope
 
 - **Existing supply.** Ceiling limits new units, not units already created.
-- **Whether a mint is backed.** It does not look at reserves.
+- **Whether the auditor is right.** Ceiling enforces what the auditor confirms. It
+  cannot see the reserves.
 - **The issuer lock itself.** A contract cannot read an account's signers, so
   the switch-over tool checks the lock from outside, and anyone can repeat it.
 - **Freezing and clawback need the asset's own flags.** Ceiling passes these
