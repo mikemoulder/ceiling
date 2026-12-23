@@ -1,6 +1,7 @@
 //! What each function does when everyone behaves.
 use super::world::*;
 use crate::*;
+use soroban_sdk::InvokeError;
 use soroban_sdk::{testutils::Address as _, vec, Address, Env};
 
 #[test]
@@ -210,4 +211,15 @@ fn the_constructor_refuses_unsafe_setups() {
             ..good.clone()
         }));
     }
+}
+
+/// The asset contract has error codes of its own, and they reach the caller.
+/// None of them may read as one of ours.
+#[test]
+fn an_error_of_the_asset_is_not_mistaken_for_one_of_ours() {
+    let w = World::new();
+    w.c.mint(&w.m, &w.holder, &10);
+    let not_enough = w.c.try_clawback(&w.officer, &w.holder, &11);
+    assert_eq!(not_enough, Err(Err(InvokeError::Contract(10))));
+    assert!(Error::try_from(InvokeError::Contract(10)).is_err());
 }

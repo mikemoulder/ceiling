@@ -1,34 +1,36 @@
 use soroban_sdk::{contracterror, contracttype, Address, Vec};
 
+/// Numbered from 101. Errors of the asset contract, numbered from 1, reach the
+/// caller unchanged, and the two must not be confused.
 #[contracterror]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Error {
     /// The token is not a Stellar Asset Contract.
-    NotAnAsset = 1,
-    BadAmount = 2,
-    BadConfig = 3,
-    OverLimit = 4,
-    Paused = 5,
-    NotMinter = 6,
-    NotGuardian = 7,
-    NotCompliance = 8,
+    NotAnAsset = 101,
+    BadAmount = 102,
+    BadConfig = 103,
+    OverLimit = 104,
+    Paused = 105,
+    NotMinter = 106,
+    NotGuardian = 107,
+    NotCompliance = 108,
     /// One address may hold only one role.
-    RoleConflict = 9,
-    TooFewGuardians = 10,
-    TooManyGuardians = 11,
-    UnknownOperation = 12,
-    TooEarly = 13,
-    Expired = 14,
+    RoleConflict = 109,
+    TooFewGuardians = 110,
+    TooManyGuardians = 111,
+    UnknownOperation = 112,
+    TooEarly = 113,
+    Expired = 114,
     /// Whoever queued the operation has lost the role it relied on.
-    Void = 15,
-    TooManyOpen = 16,
-    AlreadyVoted = 17,
-    PauseCooldown = 18,
-    NotYourPause = 19,
+    Void = 115,
+    TooManyOpen = 116,
+    AlreadyVoted = 117,
+    PauseCooldown = 118,
+    NotYourPause = 119,
     /// A guardian cannot vote on its own removal.
-    OwnRemoval = 20,
-    TooManyMinters = 21,
+    OwnRemoval = 120,
+    TooManyMinters = 121,
 }
 
 #[contracttype]
