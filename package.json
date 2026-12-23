@@ -10,7 +10,8 @@
   "scripts": {
     "judge": "tsx scripts/judge.ts",
     "traps": "tsx scripts/traps.ts",
-    "scan": "tsx scripts/scan.ts",
+    "ceiling": "tsx scripts/ceiling.ts",
+    "scan": "npm run -s ceiling -- scan",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "dev": "vite web",

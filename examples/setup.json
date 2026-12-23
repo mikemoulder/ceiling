@@ -1,0 +1,11 @@
+{
+  "asset": "FUND:GISSUER...",
+  "owner": "GOWNER...",
+  "guardians": ["GAUDITOR...", "GCUSTODIAN...", "GBOARD..."],
+  "compliance": "GOFFICER...",
+  "window": "24h",
+  "mintLimit": "1,000,000",
+  "clawbackLimit": "10,000",
+  "timing": { "delay": "2d", "min_delay": "1d", "grace": "3d", "pause": "1d", "recovery": "4d" },
+  "minters": { "GTREASURY...": "750,000", "GBACKUP...": "250,000" }
+}
