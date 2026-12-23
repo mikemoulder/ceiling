@@ -1,0 +1,46 @@
+flow A pinned minter tries to {verb} to the {to}
+  each verb: mint | request-mint
+  each to: thief | shop | minter | owner
+  with pin customer
+  minter {verb} 1 {to} => WrongDestination
+  minter {verb} 0 customer => BadAmount
+
+flow A stolen pinned key can only fill the vault, up to {n}
+  each n: 1 | 600
+  with pin customer
+  minter mint {n} thief => WrongDestination
+  minter mint {n} customer => ok
+  holds thief 0
+  holds customer {n}
+
+flow The vault moves to the {next}
+  each next: shop | spare
+  with pin customer
+  owner pin minter minter {next} => queued a
+  minter mint 1 customer => ok
+  later delay
+  owner execute a => ok
+  minter mint 1 customer => WrongDestination
+  minter request-mint 1 {next} => queued b
+
+flow A pin stops a theft that is already queued
+  minter request-mint 1000000 thief => queued a
+  owner pin minter minter customer => ok
+  later delay
+  thief execute a => WrongDestination
+  holds thief 0
+
+flow {g} revokes a pinned minter, and the pin is there when it returns
+  each g: guardian1 | guardian2 | guardian3
+  with pin customer
+  {g} revoke-minter minter => ok
+  owner pin minter minter customer => NotMinter
+  owner set minter minter 600 => queued a
+  later delay
+  owner execute a => ok
+  minter mint 1 thief => WrongDestination
+  minter mint 1 customer => ok
+
+flow Only a minter can be pinned, not the {who}
+  each who: owner | officer | thief
+  owner pin minter {who} customer => NotMinter

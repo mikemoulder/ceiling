@@ -1,0 +1,55 @@
+flow The {frozen} is frozen, so the customer cannot pay the shop
+  each frozen: customer | shop
+  minter mint 100 customer => ok
+  officer freeze {frozen} => ok
+  customer pay 10 shop => AssetHolderFrozen
+  officer unfreeze {frozen} => ok
+  customer pay 10 shop => ok
+  holds shop 10
+
+flow The officer claws back {n}
+  each n / left: 1 / 299 | 99 / 201 | 100 / 200
+  minter mint 300 customer => ok
+  officer clawback {n} customer => ok
+  holds customer {left}
+
+flow The officer claws back {n} at once, which is refused: {why}
+  each n / why: 101 / OverLimit | 1000000 / OverLimit | 51 / AssetBalanceTooLow | 0 / BadAmount
+  minter mint 50 customer => ok
+  officer clawback {n} customer => {why}
+  holds customer 50
+
+flow A clawback of {n} waits for the delay
+  each n / left: 101 / 499 | 600 / 0
+  minter mint 600 customer => ok
+  officer request-clawback {n} customer => queued a
+  officer execute a => TooEarly
+  later delay
+  spare execute a => ok
+  holds customer {left}
+
+flow The officer's key is stolen and {g} takes the role away
+  each g: guardian1 | guardian2 | guardian3
+  minter mint 600 customer => ok
+  officer clawback 100 customer => ok
+  officer request-clawback 500 customer => queued a
+  {g} revoke-compliance => ok
+  officer clawback 1 customer => NotCompliance
+  officer freeze customer => NotCompliance
+  later delay
+  officer execute a => UnknownOperation
+  holds customer 500
+
+flow A frozen holder can still be clawed back
+  minter mint 100 customer => ok
+  officer freeze customer => ok
+  officer clawback 40 customer => ok
+  holds customer 60
+
+flow A new officer takes over
+  minter mint 100 customer => ok
+  owner set compliance spare => queued a
+  later delay
+  owner execute a => ok
+  officer clawback 1 customer => NotCompliance
+  spare clawback 1 customer => ok

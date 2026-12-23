@@ -1,0 +1,72 @@
+flow {n} units are backed, so {n} are minted and no more
+  each n: 1 | 300 | 599
+  with auditor {n}
+  minter mint {n} customer => ok
+  minter mint 1 customer => NotBacked
+  minter2 mint 1 customer => NotBacked
+  holds customer {n}
+
+flow A queued mint of {n} waits for its backing, not only for the delay
+  each n / confirmed: 5000 / 4999 | 1000000 / 1000
+  with auditor {confirmed}
+  minter request-mint {n} customer => queued a
+  later delay
+  spare execute a => NotBacked
+  auditor confirm {n} => ok
+  spare execute a => ok
+  holds customer {n}
+
+flow A confirmation of {n} goes stale
+  each n: 100 | 1000000
+  with auditor {n}
+  minter mint 10 customer => ok
+  later fresh
+  minter mint 10 customer => StaleBacking
+  auditor confirm {n} => ok
+  minter mint 10 customer => ok
+
+flow The auditor finds a hole and withdraws its word down to {n}
+  each n: 0 | 299 | 300
+  with auditor 1000
+  minter mint 300 customer => ok
+  auditor confirm {n} => ok
+  minter mint 1 customer => NotBacked
+  auditor confirm 301 => ok
+  minter mint 1 customer => ok
+
+flow The auditor's and the {thief}'s keys are stolen together
+  each thief: minter | minter2
+  with auditor 100
+  auditor confirm 1000000000 => ok
+  {thief} mint 601 thief => OverLimit
+  {thief} mint 600 thief => ok
+  {thief} mint 1 thief => OverLimit
+  holds thief 600
+
+flow Units that were clawed back do not make room
+  with auditor 100
+  minter mint 100 customer => ok
+  officer clawback 100 customer => ok
+  minter mint 1 customer => NotBacked
+
+flow An auditor starts after {n} units exist, and they count
+  each n / more: 100 / 101 | 600 / 601
+  minter mint {n} customer => ok
+  owner set auditor auditor => queued a
+  later delay
+  owner execute a => ok
+  minter2 mint 1 customer => StaleBacking
+  auditor confirm {n} => ok
+  minter2 mint 1 customer => NotBacked
+  auditor confirm {more} => ok
+  minter2 mint 1 customer => ok
+
+flow The auditor is replaced and its old word is void
+  with auditor 1000
+  owner set auditor spare => queued a
+  later delay
+  owner execute a => ok
+  auditor confirm 1000 => NotAuditor
+  minter mint 1 customer => StaleBacking
+  spare confirm 10 => ok
+  minter mint 10 customer => ok

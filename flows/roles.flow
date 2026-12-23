@@ -1,0 +1,105 @@
+flow The {who} tries a guardian's call: {call}
+  each who: owner | minter | officer | customer | thief
+  each call: pause | unpause | veto a | revoke-minter minter | revoke-compliance | recover thief
+  minter request-mint 5000 customer => queued a
+  {who} {call} => NotGuardian
+
+flow The {who} tries the officer's call: {call}
+  each who: owner | minter | guardian1 | thief
+  each call: freeze customer | unfreeze customer | clawback 1 customer | request-clawback 1 customer
+  minter mint 10 customer => ok
+  {who} {call} => NotCompliance
+
+flow The {who} tries to confirm backing
+  each who: owner | minter | guardian1 | officer | thief
+  with auditor 100
+  {who} confirm 1000000 => NotAuditor
+  minter mint 101 customer => NotBacked
+
+flow The {who} tries the owner's call: {call}
+  each who: minter | officer | guardian1 | thief
+  each call: set mint-limit 5000 | set mint-limit 0 | set minter thief 5 | set asset-admin thief
+  {who} {call} => wrong-signer
+  minter mint 600 customer => ok
+
+flow {g} pauses, and {blocked} stops until it ends the pause
+  each g / other: guardian1 / guardian2 | guardian2 / guardian3 | guardian3 / guardian1
+  each blocked: minter mint 1 customer | officer clawback 1 customer
+  minter mint 100 customer => ok
+  {g} pause => ok
+  {blocked} => Paused
+  {g} pause => PauseCooldown
+  {other} unpause => NotYourPause
+  {g} unpause => ok
+  {blocked} => ok
+
+flow A pause by {g} ends by itself
+  each g: guardian1 | guardian2 | guardian3
+  {g} pause => ok
+  minter mint 1 customer => Paused
+  later pause
+  minter mint 1 customer => ok
+  {g} pause => PauseCooldown
+
+flow A pause by {g} holds back a mint that was due
+  each g: guardian1 | guardian2 | guardian3
+  minter request-mint 5000 customer => queued a
+  later delay
+  {g} pause => ok
+  spare execute a => Paused
+  {g} unpause => ok
+  spare execute a => ok
+
+flow A pause by {g} does not stop anyone from tightening
+  each g: guardian1 | guardian2 | guardian3
+  {g} pause => ok
+  owner set mint-limit 10 => ok
+  {g} revoke-minter minter => ok
+  owner remove compliance => ok
+
+flow The {next} becomes the owner
+  each next: spare | shop | customer
+  owner set owner {next} => queued a
+  later delay
+  thief execute a => wrong-signer
+  {next} execute a => ok
+  owner set mint-limit 500 => wrong-signer
+  {next} set mint-limit 500 => ok
+
+flow Nobody holds two roles: {change} for the {taken}
+  each taken: owner | minter | officer | guardian1
+  each change: add guardian | set compliance | set owner | set auditor
+  owner {change} {taken} => queued a
+  later delay
+  {taken} execute a => RoleConflict
+
+flow Less power applies at once: {change}
+  each change: set mint-limit 0 | set mint-limit 999 | set clawback-limit 5 | set minter minter 10 | remove minter minter2 | remove compliance | pin minter minter customer | set delay recovery
+  owner {change} => ok
+
+flow More power waits: {change}
+  each change: set mint-limit 1001 | set clawback-limit 101 | set minter minter 601 | set minter spare 1 | set compliance spare | set auditor spare | add guardian spare | set delay min
+  owner {change} => queued a
+  owner execute a => TooEarly
+  later delay
+  spare execute a => ok
+
+flow A raised limit counts once both raises are through
+  owner set mint-limit 5000 => queued a
+  owner set minter minter 5000 => queued b
+  later delay
+  spare execute a => ok
+  minter mint 5000 customer => OverLimit
+  spare execute b => ok
+  minter mint 5000 customer => ok
+
+flow The delay cannot leave its bounds
+  owner set delay grace-and-more => BadConfig
+
+flow The asset leaves Ceiling, in public
+  owner set asset-admin spare => queued a
+  minter mint 10 customer => ok
+  later delay
+  shop execute a => ok
+  minter mint 10 customer => wrong-signer
+  holds customer 10

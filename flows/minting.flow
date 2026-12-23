@@ -1,0 +1,90 @@
+flow A minter mints {n}
+  each n: 1 | 100 | 599 | 600
+  minter mint {n} customer => ok
+  holds customer {n}
+
+flow A minter asks for {n}, over its own limit of 600
+  each n: 601 | 1000 | 1000000
+  minter mint {n} customer => OverLimit
+  holds customer 0
+  minter mint 600 customer => ok
+
+flow Two minters share one limit, {a} and {b}
+  each a / b: 600 / 400 | 500 / 500 | 400 / 600
+  minter mint {a} customer => ok
+  minter2 mint {b} customer => ok
+  minter mint 1 customer => OverLimit
+  minter2 mint 1 customer => OverLimit
+  holds customer 1000
+
+flow A {verb} of nothing
+  each verb: mint | request-mint
+  minter {verb} 0 customer => BadAmount
+
+flow The limit comes back after {n}
+  each n: 300 | 600
+  minter mint {n} customer => ok
+  minter mint 601 customer => OverLimit
+  later window
+  minter mint 600 customer => ok
+
+flow A mint of {n} is queued and run by the {who}
+  each n: 601 | 5000 | 1000000000
+  each who: minter | customer | thief | spare
+  minter request-mint {n} customer => queued a
+  {who} execute a => TooEarly
+  later delay
+  {who} execute a => ok
+  {who} execute a => UnknownOperation
+  holds customer {n}
+
+flow A queued mint that nobody runs in time expires
+  minter request-mint 5000 customer => queued a
+  later delay
+  later grace
+  minter execute a => Expired
+  holds customer 0
+
+flow A queued mint leaves the daily limit alone
+  minter request-mint 5000 customer => queued a
+  minter mint 600 customer => ok
+  later delay
+  spare execute a => ok
+  minter2 mint 400 customer => ok
+  minter2 mint 1 customer => OverLimit
+  holds customer 6000
+
+flow The {who} tries to {verb}
+  each who: owner | guardian1 | officer | customer | thief
+  each verb: mint | request-mint
+  {who} {verb} 1 {who} => NotMinter
+
+flow The {who} fills its queue with eight and tries a ninth
+  each who / what: minter / request-mint 1000 thief | officer / request-clawback 10 customer | owner / set mint-limit 5000
+  {who} {what} => queued a
+  {who} {what} => queued b
+  {who} {what} => queued c
+  {who} {what} => queued d
+  {who} {what} => queued e
+  {who} {what} => queued f
+  {who} {what} => queued g
+  {who} {what} => queued h
+  {who} {what} => TooManyOpen
+  guardian1 veto h => cancelled
+  {who} {what} => queued i
+
+flow A flood from one stolen minter does not block the {other}
+  each other / what: minter2 / request-mint 5000 customer | owner / set mint-limit 2000 | officer / request-clawback 500 customer
+  minter request-mint 1000000 thief => queued a
+  minter request-mint 1000000 thief => queued b
+  minter request-mint 1000000 thief => queued c
+  minter request-mint 1000000 thief => queued d
+  minter request-mint 1000000 thief => queued e
+  minter request-mint 1000000 thief => queued f
+  minter request-mint 1000000 thief => queued g
+  minter request-mint 1000000 thief => queued h
+  minter request-mint 1000000 thief => TooManyOpen
+  {other} {what} => queued z
+  guardian1 revoke-minter minter => ok
+  thief execute a => UnknownOperation
+  thief execute h => UnknownOperation

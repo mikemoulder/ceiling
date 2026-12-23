@@ -1,0 +1,180 @@
+flow Stolen key: {op}. {g} cancels it {when}
+  each op: minter request-mint 1000000 thief | owner set mint-limit 1000000 | owner set minter thief 1000000 | owner set asset-admin thief | owner set owner thief | owner set clawback-limit 1000000 | owner set compliance thief | owner set auditor thief | officer request-clawback 1000000 customer
+  each g: guardian1 | guardian2 | guardian3
+  each when / wait: early / min | at the last moment / delay
+  {op} => queued a
+  later {wait}
+  {g} veto a => cancelled
+  later delay
+  thief execute a => UnknownOperation
+  minter mint 600 customer => ok
+  holds thief 0
+
+flow Stolen owner key: {op}, with an auditor. {g} cancels it {when}
+  each op: remove auditor | set auditor thief
+  each g: guardian1 | guardian2 | guardian3
+  each when / wait: early / min | at the last moment / delay
+  with auditor 100
+  owner {op} => queued a
+  later {wait}
+  {g} veto a => cancelled
+  later delay
+  thief execute a => UnknownOperation
+  minter mint 101 thief => NotBacked
+
+flow Stolen owner key: {op}, with a pinned minter. {g} cancels it {when}
+  each op: unpin minter minter | pin minter minter thief
+  each g: guardian1 | guardian2 | guardian3
+  each when / wait: early / min | at the last moment / delay
+  with pin customer
+  owner {op} => queued a
+  later {wait}
+  {g} veto a => cancelled
+  later delay
+  thief execute a => UnknownOperation
+  minter mint 1 thief => WrongDestination
+
+flow A thief seats a guardian of its own. {a} and {b} refuse
+  each a / b: guardian1 / guardian2 | guardian1 / guardian3 | guardian2 / guardian3
+  owner add guardian thief => queued a
+  {a} veto a => counted
+  {a} veto a => AlreadyVoted
+  {b} veto a => cancelled
+  later delay
+  thief execute a => UnknownOperation
+
+flow {g} alone cannot keep a new guardian out
+  each g: guardian1 | guardian2 | guardian3
+  owner add guardian spare => queued a
+  {g} veto a => counted
+  later delay
+  owner execute a => ok
+  spare pause => ok
+
+flow {rogue} is removed against its will
+  each rogue: guardian1 | guardian2 | guardian3
+  owner add guardian spare => queued a
+  {rogue} veto a => counted
+  later delay
+  owner execute a => ok
+  owner remove guardian {rogue} => queued b
+  {rogue} veto b => OwnRemoval
+  {rogue} pause => ok
+  later delay
+  owner execute b => ok
+  {rogue} pause => NotGuardian
+  minter mint 600 customer => ok
+
+flow A stolen owner key tries to remove {victim}. {a} and {b} refuse
+  each victim / a / b: guardian1 / guardian2 / guardian3 | guardian2 / guardian1 / guardian3 | guardian3 / guardian1 / spare
+  owner add guardian spare => queued a
+  later delay
+  owner execute a => ok
+  owner remove guardian {victim} => queued b
+  {a} veto b => counted
+  {b} veto b => cancelled
+  later delay
+  thief execute b => UnknownOperation
+  {victim} pause => ok
+
+flow Nobody can go below three guardians, not even without {g}
+  each g: guardian1 | guardian2 | guardian3
+  owner remove guardian {g} => queued a
+  later delay
+  owner execute a => TooFewGuardians
+
+flow A minter key is stolen, {n} are gone, {g} revokes it
+  each n: 1 | 300 | 600
+  each g: guardian1 | guardian2 | guardian3
+  minter mint {n} thief => ok
+  minter request-mint 1000000 thief => queued a
+  {g} revoke-minter minter => ok
+  minter mint 1 thief => NotMinter
+  minter request-mint 1 thief => NotMinter
+  later delay
+  thief execute a => UnknownOperation
+  holds thief {n}
+
+flow A minter comes back after losing {n}, with {left} left and not more
+  each n / left / over: 100 / 500 / 501 | 300 / 300 / 301 | 500 / 100 / 101
+  minter mint {n} thief => ok
+  guardian1 revoke-minter minter => ok
+  owner set minter minter 600 => queued a
+  later delay
+  owner execute a => ok
+  minter mint {over} customer => OverLimit
+  minter mint {left} customer => ok
+
+flow Out of spite: {spite}. {a} and {b} replace the owner, who undoes it
+  each spite / fix: set mint-limit 0 / set mint-limit 1000 | set clawback-limit 0 / set clawback-limit 100 | remove minter minter / set minter minter 600 | remove compliance / set compliance officer
+  each a / b: guardian1 / guardian2 | guardian1 / guardian3 | guardian2 / guardian3
+  owner {spite} => ok
+  {a} recover spare => counted
+  {b} recover spare => queued r
+  later recovery
+  thief execute r => wrong-signer
+  spare execute r => ok
+  owner {fix} => wrong-signer
+  spare {fix} => queued f
+  later delay
+  spare execute f => ok
+  minter mint 600 customer => ok
+
+flow {g} alone wants the thief to be owner
+  each g: guardian1 | guardian2 | guardian3
+  {g} recover thief => counted
+  {g} recover thief => AlreadyVoted
+  owner set mint-limit 900 => ok
+
+flow {rogue} tries to stop a recovery that {a} and {b} started
+  each rogue / a / b: guardian1 / guardian2 / guardian3 | guardian2 / guardian1 / guardian3 | guardian3 / guardian1 / guardian2
+  {a} recover spare => counted
+  {b} recover spare => queued r
+  {rogue} veto r => counted
+  later recovery
+  {rogue} pause => ok
+  spare execute r => ok
+  spare set mint-limit 900 => ok
+
+flow The owner, both minters and {rogue} are stolen. {a} and {b} win it back
+  each rogue / a / b: guardian1 / guardian2 / guardian3 | guardian2 / guardian1 / guardian3 | guardian3 / guardian1 / guardian2
+  minter mint 600 thief => ok
+  minter2 mint 400 thief => ok
+  minter2 mint 1 thief => OverLimit
+  minter request-mint 1000000 thief => queued m
+  owner set asset-admin thief => queued h
+  {a} veto m => cancelled
+  {b} veto h => cancelled
+  {a} revoke-minter minter => ok
+  {b} revoke-minter minter2 => ok
+  {a} recover spare => counted
+  {b} recover spare => queued r
+  {rogue} veto r => counted
+  later recovery
+  spare execute r => ok
+  holds thief 1000
+  spare add guardian shop => queued g
+  {rogue} veto g => counted
+  later delay
+  spare execute g => ok
+  spare remove guardian {rogue} => queued x
+  {rogue} veto x => OwnRemoval
+  later delay
+  spare execute x => ok
+  {rogue} veto x => NotGuardian
+
+flow Where the promise ends: the owner and all guardians but {honest} are stolen
+  each honest: guardian1 | guardian2 | guardian3
+  owner add guardian thief => queued a
+  {honest} veto a => counted
+  later delay
+  thief execute a => ok
+  owner remove guardian {honest} => queued b
+  {honest} veto b => OwnRemoval
+  later delay
+  thief execute b => ok
+  owner set asset-admin thief => queued c
+  {honest} veto c => NotGuardian
+  later delay
+  thief execute c => ok
+  minter mint 1 customer => wrong-signer
