@@ -1,7 +1,7 @@
 //! Ceiling holds the admin role of a Stellar asset and bounds what any stolen
 //! key can do with it.
 //!
-//! Three rules carry the design:
+//! Four rules carry the design:
 //!
 //! 1. **Tightening is instant, loosening waits.** Lowering a limit or removing
 //!    a role applies at once. Raising a limit, adding a role or shortening the
@@ -9,7 +9,10 @@
 //! 2. **Small mints are bounded by a strict sliding window, large mints by
 //!    time.** A queued mint is not counted against the window because every
 //!    guardian has had the whole delay to refuse it.
-//! 3. **No single key can lock the system.** A guardian cannot block its own
+//! 3. **Two optional locks go further.** A minter can be pinned to one address,
+//!    so its stolen key cannot send units anywhere else. And an auditor can
+//!    confirm how many units are backed, which binds every mint, queued or not.
+//! 4. **No single key can lock the system.** A guardian cannot block its own
 //!    removal, a pause ends by itself, and guardians can replace a lost owner.
 //!
 //! There is no upgrade function. Leaving Ceiling is `Change::HandOver`, which
@@ -52,7 +55,7 @@ impl Ceiling {
     pub fn __constructor(
         env: Env,
         setup: Setup,
-        minters: Vec<(Address, i128)>,
+        minters: Vec<(Address, i128, Option<Address>)>,
     ) -> Result<(), Error> {
         // Only the network's own asset contract is accepted, so `token` can
         // never be code that calls back or lies about its admin.
@@ -76,6 +79,8 @@ impl Ceiling {
             || t.recovery < t.delay
             || t.recovery > MAX_WAIT
             || t.pause == 0
+            || t.fresh == 0
+            || t.fresh > MAX_WAIT
             // One guardian can pause half the time. This leaves every matured
             // operation at least one full pause length of open time.
             || t.grace < 2 * t.pause
@@ -101,13 +106,19 @@ impl Ceiling {
             give_lane(&env, &officer)?;
             set_instance(&env, &Key::Compliance, &officer);
         }
+        if let Some(auditor) = setup.auditor {
+            set_auditor(&env, &auditor)?;
+        }
         let now = env.ledger().timestamp();
         let mint = Meter::new(now, setup.mint, setup.window)?;
         let clawback = Meter::new(now, setup.clawback, setup.window)?;
         set_meter(&env, &Key::MintMeter, &mint);
         set_meter(&env, &Key::ClawbackMeter, &clawback);
-        for (address, limit) in minters.iter() {
+        for (address, limit, to) in minters.iter() {
             set_minter(&env, &address, limit)?;
+            if let Some(to) = to {
+                pin_minter(&env, &address, Some(to))?;
+            }
         }
         touch(&env);
         Ok(())
@@ -115,11 +126,13 @@ impl Ceiling {
 
     // ---- Minting -----------------------------------------------------------
 
-    /// Mints now, inside both the minter's own limit and the asset-wide limit.
+    /// Mints now, inside the minter's own limit, the asset-wide limit and what
+    /// the auditor has confirmed.
     pub fn mint(env: Env, minter: Address, to: Address, amount: i128) -> Result<(), Error> {
         minter.require_auth();
         require_not_paused(&env)?;
         let mut role = active_minter(&env, &minter)?;
+        require_destination(&role, &to)?;
         let now = env.ledger().timestamp();
 
         let mut own = load_meter(&role.meter);
@@ -127,6 +140,7 @@ impl Ceiling {
         role.meter = save_meter(&env, &own);
         write(&env, &Key::Minter(minter.clone()), &role);
         charge(&env, &Key::MintMeter, amount)?;
+        use_backing(&env, amount)?;
 
         asset(&env).mint(&to, &amount);
         Minted { minter, to, amount }.publish(&env);
@@ -134,7 +148,7 @@ impl Ceiling {
         Ok(())
     }
 
-    /// Queues a mint of any size.
+    /// Queues a mint of any size. Backing is checked when it is carried out.
     pub fn request_mint(
         env: Env,
         minter: Address,
@@ -143,13 +157,35 @@ impl Ceiling {
     ) -> Result<u32, Error> {
         minter.require_auth();
         require_positive(amount)?;
-        let epoch = active_minter(&env, &minter)?.epoch;
+        let role = active_minter(&env, &minter)?;
+        require_destination(&role, &to)?;
         queue(
             &env,
             minter,
-            Action::Mint(epoch, to, amount),
+            Action::Mint(role.epoch, to, amount),
             timing(&env).delay,
         )
+    }
+
+    // ---- Backing -----------------------------------------------------------
+
+    /// Confirms that Ceiling may have created `total` units, ever, and all of
+    /// them are backed. Counts for `Timing::fresh`. Alone, it creates nothing.
+    pub fn confirm(env: Env, auditor: Address, total: i128) -> Result<(), Error> {
+        auditor.require_auth();
+        if storage::auditor(&env).as_ref() != Some(&auditor) {
+            return Err(Error::NotAuditor);
+        }
+        if total < 0 {
+            return Err(Error::BadAmount);
+        }
+        let mut backing = backing(&env);
+        backing.confirmed = total;
+        backing.fresh_until = env.ledger().timestamp() + timing(&env).fresh;
+        write(&env, &Key::Backing, &backing);
+        Confirmed { auditor, total }.publish(&env);
+        touch(&env);
+        Ok(())
     }
 
     // ---- Freeze and clawback -----------------------------------------------
@@ -242,6 +278,9 @@ impl Ceiling {
                 if !role.active || role.epoch != epoch {
                     return Err(Error::Void);
                 }
+                // It may have been pinned since.
+                require_destination(&role, &to)?;
+                use_backing(&env, amount)?;
                 asset(&env).mint(&to, &amount);
                 Minted {
                     minter: op.proposer,
@@ -439,6 +478,8 @@ impl Ceiling {
             window: window(&env),
             mint: room(&env, &meter(&env, &Key::MintMeter)),
             clawback: room(&env, &meter(&env, &Key::ClawbackMeter)),
+            auditor: auditor(&env),
+            backing: backing(&env),
             timing: timing(&env),
             paused_until: paused_until(&env),
             lanes: lanes(&env),
@@ -451,7 +492,13 @@ impl Ceiling {
         Some(room(&env, &load_meter(&role.meter)))
     }
 
+    /// The only address a minter may mint to, if it is pinned.
+    pub fn pinned_to(env: Env, minter: Address) -> Option<Address> {
+        storage::minter(&env, &minter).and_then(|m| m.to)
+    }
+
     /// When `amount` would fit both limits if nothing else is minted first.
+    /// Does not look at backing, which no clock restores.
     pub fn mintable_at(env: Env, minter: Address, amount: i128) -> Option<u64> {
         let role = storage::minter(&env, &minter).filter(|m| m.active)?;
         let now = env.ledger().timestamp();
@@ -519,12 +566,37 @@ fn active_minter(env: &Env, address: &Address) -> Result<Minter, Error> {
 fn require_no_role(env: &Env, address: &Address) -> Result<(), Error> {
     if *address == owner(env)
         || compliance(env).as_ref() == Some(address)
+        || auditor(env).as_ref() == Some(address)
         || guardians(env).contains(address)
         || active_minter(env, address).is_ok()
         || *address == env.current_contract_address()
     {
         return Err(Error::RoleConflict);
     }
+    Ok(())
+}
+
+fn require_destination(role: &Minter, to: &Address) -> Result<(), Error> {
+    match &role.to {
+        Some(pinned) if pinned != to => Err(Error::WrongDestination),
+        _ => Ok(()),
+    }
+}
+
+/// Counts new units, always, so that an auditor can be added later. Refuses
+/// what an existing auditor has not confirmed.
+fn use_backing(env: &Env, amount: i128) -> Result<(), Error> {
+    let mut backing = backing(env);
+    backing.minted = backing.minted.checked_add(amount).ok_or(Error::BadAmount)?;
+    if auditor(env).is_some() {
+        if env.ledger().timestamp() > backing.fresh_until {
+            return Err(Error::StaleBacking);
+        }
+        if backing.minted > backing.confirmed {
+            return Err(Error::NotBacked);
+        }
+    }
+    write(env, &Key::Backing, &backing);
     Ok(())
 }
 
@@ -630,8 +702,17 @@ fn is_tightening(env: &Env, change: &Change) -> Result<bool, Error> {
         Change::SetMinter(address, limit) => {
             active_minter(env, address).is_ok_and(|m| *limit <= m.meter.limit)
         }
+        // For someone who is not a minter, `apply` says so at once.
+        Change::PinMinter(address, to) => {
+            active_minter(env, address).map_or(true, |m| m.to.is_none_or(|old| old == *to))
+        }
         Change::RemoveMinter(_) | Change::RemoveCompliance => true,
-        Change::SetCompliance(_)
+        // Giving out any role waits. If it did not, a stolen owner key could
+        // give one to whoever the guardians want as the next owner.
+        Change::SetAuditor(_)
+        | Change::RemoveAuditor
+        | Change::UnpinMinter(_)
+        | Change::SetCompliance(_)
         | Change::AddGuardian(_)
         | Change::RemoveGuardian(_)
         | Change::TransferOwner(_)
@@ -655,6 +736,10 @@ fn apply(env: &Env, change: Change) -> Result<(), Error> {
         }
         Change::SetMinter(address, limit) => set_minter(env, address, *limit)?,
         Change::RemoveMinter(address) => remove_minter(env, address)?,
+        Change::PinMinter(address, to) => pin_minter(env, address, Some(to.clone()))?,
+        Change::UnpinMinter(address) => pin_minter(env, address, None)?,
+        Change::SetAuditor(address) => set_auditor(env, address)?,
+        Change::RemoveAuditor => env.storage().instance().remove(&Key::Auditor),
         Change::SetCompliance(address) => {
             require_no_role(env, address)?;
             if compliance(env).is_some() {
@@ -716,10 +801,29 @@ fn set_minter(env: &Env, address: &Address, limit: i128) -> Result<(), Error> {
                 active: true,
                 epoch: 0,
                 meter: save_meter(env, &own),
+                to: None,
             }
         }
     };
     write(env, &Key::Minter(address.clone()), &role);
+    Ok(())
+}
+
+fn pin_minter(env: &Env, address: &Address, to: Option<Address>) -> Result<(), Error> {
+    let mut role = active_minter(env, address)?;
+    role.to = to;
+    write(env, &Key::Minter(address.clone()), &role);
+    Ok(())
+}
+
+/// Whatever the last auditor confirmed ends with it.
+fn set_auditor(env: &Env, address: &Address) -> Result<(), Error> {
+    require_no_role(env, address)?;
+    set_instance(env, &Key::Auditor, address);
+    let mut backing = backing(env);
+    backing.confirmed = 0;
+    backing.fresh_until = 0;
+    write(env, &Key::Backing, &backing);
     Ok(())
 }
 

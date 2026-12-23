@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 pub type Address = u8;
 /// Stands for the contract itself, which proposes owner recoveries.
 pub const CONTRACT: Address = 255;
+/// The one holder that units are clawed back from.
+pub const HOLDER: Address = 200;
 
 const BUCKETS: u64 = 24;
 const MIN_GUARDIANS: usize = 3;
@@ -44,6 +46,10 @@ pub enum Refusal {
     PauseCooldown = 118,
     NotYourPause = 119,
     OwnRemoval = 120,
+    WrongDestination = 122,
+    NotAuditor = 123,
+    StaleBacking = 124,
+    NotBacked = 125,
 }
 use Refusal::*;
 
@@ -54,8 +60,12 @@ pub enum Change {
     Delay(u64),
     SetMinter(Address, i64),
     RemoveMinter(Address),
+    PinMinter(Address, Address),
+    UnpinMinter(Address),
     SetCompliance(Address),
     RemoveCompliance,
+    SetAuditor(Address),
+    RemoveAuditor,
     AddGuardian(Address),
     RemoveGuardian(Address),
     TransferOwner(Address),
@@ -64,17 +74,19 @@ pub enum Change {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
-    Mint(u32, i64),
+    Mint(u32, Address, i64),
     Clawback(u32, i64),
     Change(u32, Change),
     Recover(Address),
 }
 
-/// Every state-changing call. The first address is the caller.
+/// Every state-changing call. The first address is the caller. A mint also
+/// names who gets the units.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Call {
-    Mint(Address, i64),
-    RequestMint(Address, i64),
+    Mint(Address, Address, i64),
+    RequestMint(Address, Address, i64),
+    Confirm(Address, i64),
     Clawback(Address, i64),
     RequestClawback(Address, i64),
     Configure(Change),
@@ -103,6 +115,7 @@ pub struct Timing {
     pub grace: u64,
     pub pause: u64,
     pub recovery: u64,
+    pub fresh: u64,
 }
 
 /// A limit, and every charge that may still count against it.
@@ -150,6 +163,8 @@ pub struct Minter {
     pub active: bool,
     pub epoch: u32,
     pub limit: Limit,
+    /// The only address it may mint to, if it is pinned.
+    pub to: Option<Address>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -175,14 +190,19 @@ pub struct State {
     pub window: u64,
     pub timing: Timing,
     pub in_control: bool,
-    /// Units held by the one holder everything is minted to.
-    pub held: i64,
+    /// Units by holder.
+    pub held: BTreeMap<Address, i64>,
     pub owner: Address,
     pub owner_epoch: u32,
     pub guardians: Vec<Address>,
     pub guardian_epoch: u32,
     pub compliance: Option<Address>,
     pub compliance_epoch: u32,
+    pub auditor: Option<Address>,
+    /// All that Ceiling ever created, and all that it may have.
+    pub minted: i64,
+    pub confirmed: i64,
+    pub fresh_until: u64,
     pub mint: Limit,
     pub clawback: Limit,
     pub minters: BTreeMap<Address, Minter>,
@@ -218,13 +238,17 @@ impl State {
             window,
             timing,
             in_control: true,
-            held: 0,
+            held: BTreeMap::new(),
             owner,
             owner_epoch: 0,
             guardians: guardians.to_vec(),
             guardian_epoch: 0,
             compliance: Some(compliance),
             compliance_epoch: 0,
+            auditor: None,
+            minted: 0,
+            confirmed: 0,
+            fresh_until: 0,
             mint: Limit::new(limits.0),
             clawback: Limit::new(limits.1),
             minters: minters
@@ -234,6 +258,7 @@ impl State {
                         active: true,
                         epoch: 0,
                         limit: Limit::new(limit),
+                        to: None,
                     };
                     (address, minter)
                 })
@@ -289,6 +314,7 @@ impl State {
     fn no_role(&self, address: Address) -> Result<(), Refusal> {
         let taken = self.owner == address
             || self.compliance == Some(address)
+            || self.auditor == Some(address)
             || self.guardians.contains(&address)
             || self.active_minter(address).is_some();
         if taken {
@@ -298,37 +324,71 @@ impl State {
         }
     }
 
-    fn asset_mint(&mut self, amount: i64) -> Result<(), Refusal> {
+    pub fn total(&self) -> i64 {
+        self.held.values().sum()
+    }
+
+    fn allowed_to(minter: &Minter, to: Address) -> Result<(), Refusal> {
+        if minter.to.is_some_and(|only| only != to) {
+            return Err(WrongDestination);
+        }
+        Ok(())
+    }
+
+    /// Creates units that the auditor, if there is one, has confirmed.
+    fn asset_mint(&mut self, to: Address, amount: i64) -> Result<(), Refusal> {
+        if self.auditor.is_some() {
+            if self.now > self.fresh_until {
+                return Err(StaleBacking);
+            }
+            if self.minted + amount > self.confirmed {
+                return Err(NotBacked);
+            }
+        }
         if !self.in_control {
             return Err(Asset);
         }
-        self.held += amount;
+        self.minted += amount;
+        *self.held.entry(to).or_default() += amount;
         Ok(())
     }
 
     fn asset_clawback(&mut self, amount: i64) -> Result<(), Refusal> {
-        if !self.in_control || amount > self.held {
+        let held = self.held.entry(HOLDER).or_default();
+        if !self.in_control || amount > *held {
             return Err(Asset);
         }
-        self.held -= amount;
+        *held -= amount;
         Ok(())
     }
 
     fn apply(&mut self, call: &Call) -> Result<Answer, Refusal> {
         let (now, window) = (self.now, self.window);
         match call {
-            Call::Mint(by, amount) => {
+            Call::Mint(by, to, amount) => {
                 self.not_paused()?;
-                self.active_minter(*by).ok_or(NotMinter)?;
+                Self::allowed_to(self.active_minter(*by).ok_or(NotMinter)?, *to)?;
                 let own = &mut self.minters.get_mut(by).unwrap().limit;
                 own.charge(now, window, *amount)?;
                 self.mint.charge(now, window, *amount)?;
-                self.asset_mint(*amount)?;
+                self.asset_mint(*to, *amount)?;
             }
-            Call::RequestMint(by, amount) => {
+            Call::RequestMint(by, to, amount) => {
                 positive(*amount)?;
-                let epoch = self.active_minter(*by).ok_or(NotMinter)?.epoch;
-                return self.queue(*by, Action::Mint(epoch, *amount), self.timing.delay);
+                let minter = self.active_minter(*by).ok_or(NotMinter)?;
+                Self::allowed_to(minter, *to)?;
+                let action = Action::Mint(minter.epoch, *to, *amount);
+                return self.queue(*by, action, self.timing.delay);
+            }
+            Call::Confirm(by, total) => {
+                if self.auditor != Some(*by) {
+                    return Err(NotAuditor);
+                }
+                if *total < 0 {
+                    return Err(BadAmount);
+                }
+                self.confirmed = *total;
+                self.fresh_until = now + self.timing.fresh;
             }
             Call::Clawback(by, amount) => {
                 self.officer(*by)?;
@@ -389,6 +449,9 @@ impl State {
             Change::SetMinter(address, limit) => self
                 .active_minter(*address)
                 .is_some_and(|m| *limit <= m.limit.limit),
+            Change::PinMinter(address, to) => self
+                .active_minter(*address)
+                .is_none_or(|m| m.to.is_none() || m.to == Some(*to)),
             Change::RemoveMinter(_) | Change::RemoveCompliance => true,
             _ => false,
         }
@@ -414,11 +477,20 @@ impl State {
                     active: true,
                     epoch: 0,
                     limit: Limit::new(limit),
+                    to: None,
                 });
                 minter.active = true;
                 minter.limit.limit = limit;
             }
             Change::RemoveMinter(address) => self.remove_minter(*address)?,
+            Change::PinMinter(address, to) => self.pin(*address, Some(*to))?,
+            Change::UnpinMinter(address) => self.pin(*address, None)?,
+            Change::SetAuditor(address) => {
+                self.no_role(*address)?;
+                self.auditor = Some(*address);
+                (self.confirmed, self.fresh_until) = (0, 0);
+            }
+            Change::RemoveAuditor => self.auditor = None,
             Change::SetCompliance(address) => {
                 self.no_role(*address)?;
                 if self.compliance.is_some() {
@@ -452,6 +524,12 @@ impl State {
                 self.in_control = false;
             }
         }
+        Ok(())
+    }
+
+    fn pin(&mut self, address: Address, to: Option<Address>) -> Result<(), Refusal> {
+        self.active_minter(address).ok_or(NotMinter)?;
+        self.minters.get_mut(&address).unwrap().to = to;
         Ok(())
     }
 
@@ -537,12 +615,13 @@ impl State {
         }
         self.operations.remove(&id);
         match op.action {
-            Action::Mint(epoch, amount) => {
+            Action::Mint(epoch, to, amount) => {
                 let minter = self.active_minter(op.proposer).ok_or(Void)?;
                 if minter.epoch != epoch {
                     return Err(Void);
                 }
-                self.asset_mint(amount)
+                Self::allowed_to(minter, to)?;
+                self.asset_mint(to, amount)
             }
             Action::Clawback(epoch, amount) => {
                 if self.compliance != Some(op.proposer) || self.compliance_epoch != epoch {

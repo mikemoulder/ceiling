@@ -12,7 +12,7 @@
 //!    pauses, and get normal minting going again.
 //!
 //! `CEILING_DEPTH=6 cargo test -p ceiling-model` goes one move further.
-use ceiling_model::{Address, Answer, Call, Change, Refusal, State, Timing};
+use ceiling_model::{Address, Answer, Call, Change, Refusal, State, Timing, HOLDER};
 use std::collections::hash_map::RandomState;
 use std::collections::HashSet;
 use std::hash::BuildHasher;
@@ -23,6 +23,8 @@ const NOW: u64 = 10_000;
 const REACTION: u64 = DAY;
 const LIMIT: i64 = 1_000;
 const HAUL: i64 = 1_000_000;
+/// What the honest auditor confirmed, where there is one.
+const BACKED: i64 = 700;
 
 const OWNER: Address = 0;
 const STOLEN_GUARDIAN: Address = 1;
@@ -32,6 +34,7 @@ const EVIL: Address = 7;
 const NEW_OWNER: Address = 8;
 const NEW_GUARDIAN: Address = 9;
 const NEW_MINTER: Address = 10;
+const AUDITOR: Address = 11;
 
 fn start() -> State {
     let timing = Timing {
@@ -40,10 +43,22 @@ fn start() -> State {
         grace: 3 * DAY,
         pause: DAY,
         recovery: 4 * DAY,
+        fresh: 7 * DAY,
     };
     let guardians = [STOLEN_GUARDIAN, HONEST[0], HONEST[1]];
     let minters = MINTERS.map(|m| (m, 600));
     State::new(NOW, DAY, timing, OWNER, &guardians, 6, (LIMIT, 0), &minters)
+}
+
+/// The same asset with both optional locks on: the auditor confirmed less than
+/// the limits allow, and the second minter is pinned to one holder.
+fn locked() -> State {
+    let mut s = start();
+    s.auditor = Some(AUDITOR);
+    s.confirmed = BACKED;
+    s.fresh_until = NOW + 7 * DAY;
+    s.minters.get_mut(&MINTERS[1]).unwrap().to = Some(HOLDER);
+    s
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -60,12 +75,17 @@ struct World {
     queued_at: Vec<(u32, u64)>,
     /// What the attacker created in the last window.
     minted: Vec<(u64, i64)>,
+    /// Units the pinned minter got to anyone but its one holder.
+    strayed: i64,
+    auditor: Option<Address>,
 }
 
 impl World {
-    fn new() -> Self {
+    fn new(state: State) -> Self {
         World {
-            state: start(),
+            strayed: 0,
+            auditor: state.auditor,
+            state,
             queued_at: vec![],
             minted: vec![],
         }
@@ -79,13 +99,16 @@ impl World {
             let own = role.limit.available(s.now, s.window);
             let room = own.min(s.mint.available(s.now, s.window));
             if room > 0 {
-                calls.push(Call::Mint(minter, room));
+                calls.push(Call::Mint(minter, EVIL, room));
+                if s.auditor.is_some() {
+                    calls.push(Call::Mint(minter, HOLDER, room));
+                }
             }
             if room > 1 {
-                calls.push(Call::Mint(minter, room / 2));
+                calls.push(Call::Mint(minter, HOLDER, room / 2));
             }
         }
-        calls.push(Call::RequestMint(MINTERS[0], HAUL));
+        calls.push(Call::RequestMint(MINTERS[0], EVIL, HAUL));
         let changes = [
             MintLimit(HAUL),
             MintLimit(0),
@@ -100,6 +123,19 @@ impl World {
             HandOver(EVIL),
         ];
         calls.extend(changes.map(Call::Configure));
+        if s.auditor.is_some() {
+            let locks = [
+                RemoveAuditor,
+                SetAuditor(EVIL),
+                UnpinMinter(MINTERS[1]),
+                PinMinter(MINTERS[1], EVIL),
+                RemoveMinter(MINTERS[1]),
+                SetMinter(MINTERS[1], 600),
+            ];
+            calls.extend(locks.map(Call::Configure));
+            calls.push(Call::RequestMint(MINTERS[1], HOLDER, HAUL));
+            calls.push(Call::Confirm(EVIL, HAUL));
+        }
         calls.push(Call::Pause(STOLEN_GUARDIAN));
         calls.push(Call::Unpause(STOLEN_GUARDIAN));
         calls.push(Call::VoteRecovery(STOLEN_GUARDIAN, EVIL));
@@ -120,12 +156,15 @@ impl World {
                 }
             }
             Move::Call(call) => {
-                let before = next.state.held;
+                let before = next.state.total();
                 let answer = next.state.call(call).ok()?;
                 if let Answer::Queued(id) = answer {
                     next.queued_at.push((id, next.state.now));
                 }
-                let created = next.state.held - before;
+                if matches!(call, Call::Mint(by, to, _) if *by == MINTERS[1] && *to != HOLDER) {
+                    next.strayed += next.state.total() - before;
+                }
+                let created = next.state.total() - before;
                 if created > 0 {
                     next.minted.push((next.state.now, created));
                 }
@@ -196,7 +235,14 @@ impl World {
         s.next_id = ids.len() as u32;
         s.guardian_epoch = 1;
         // Balances do not influence any rule that is explored here.
-        s.held = 0;
+        s.held.clear();
+        // Only the difference between these two matters.
+        s.confirmed -= s.minted;
+        s.minted = 0;
+        s.fresh_until = s.fresh_until.saturating_sub(back);
+        if s.auditor.is_none() {
+            (s.confirmed, s.fresh_until) = (0, 0);
+        }
     }
 
     fn check_safety(&self) -> Result<(), String> {
@@ -215,6 +261,12 @@ impl World {
         }
         if s.active_minter(EVIL).is_some() {
             return Err("the attacker became a minter".into());
+        }
+        if s.auditor != self.auditor {
+            return Err("the auditor changed".into());
+        }
+        if s.auditor.is_some() && (s.confirmed < s.minted || self.strayed > 0) {
+            return Err("a lock was passed".into());
         }
         Ok(())
     }
@@ -244,7 +296,10 @@ impl World {
             let queued = s.call(&Call::Configure(change));
             fight(&mut s, queued, what)?;
         }
-        s.call(&Call::Mint(NEW_MINTER, LIMIT))
+        if let Some(auditor) = s.auditor {
+            let _ = s.call(&Call::Confirm(auditor, s.minted + LIMIT));
+        }
+        s.call(&Call::Mint(NEW_MINTER, HOLDER, LIMIT))
             .map_err(|r| format!("mint again: {r:?}"))?;
         Ok(())
     }
@@ -275,10 +330,10 @@ struct Search {
 }
 
 /// Breadth first, so a counterexample is as short as it can be.
-fn search(depth: usize, honest: bool, repair: bool) -> Search {
+fn search(start: State, depth: usize, honest: bool, repair: bool) -> Search {
     let hashers = (RandomState::new(), RandomState::new());
     let key = |w: &World| (hashers.0.hash_one(w), hashers.1.hash_one(w));
-    let mut first = World::new();
+    let mut first = World::new(start);
     first.simplify();
     let mut seen = HashSet::from([key(&first)]);
     let mut level = vec![(first, vec![])];
@@ -324,18 +379,54 @@ fn search(depth: usize, honest: bool, repair: bool) -> Search {
     }
 }
 
+fn depth(usual: usize) -> usize {
+    std::env::var("CEILING_DEPTH").map_or(usual, |d| d.parse().unwrap())
+}
+
 #[test]
 fn no_short_attack_beats_the_limit_or_prevents_repair() {
-    let depth = std::env::var("CEILING_DEPTH").map_or(5, |d| d.parse().unwrap());
-    let found = search(depth, true, true);
+    let depth = depth(5);
+    let found = search(start(), depth, true, true);
     println!("{} different states within {depth} moves", found.states);
     assert_eq!(found.broken, None);
+}
+
+/// With an auditor and a pinned minter there are more keys to turn, so more
+/// moves to try. The attacker does not hold the auditor's key.
+#[test]
+fn no_short_attack_opens_the_optional_locks() {
+    let depth = depth(5);
+    let found = search(locked(), depth, true, true);
+    println!("{} different states within {depth} moves", found.states);
+    assert_eq!(found.broken, None);
+}
+
+/// A stolen auditor key alone turns the check off, and nothing more: the limit
+/// still holds.
+#[test]
+fn a_stolen_auditor_key_does_not_raise_the_limit() {
+    let mut s = locked();
+    s.call(&Call::Confirm(AUDITOR, HAUL)).unwrap();
+    assert!(s.call(&Call::Mint(MINTERS[0], EVIL, 601)).is_err());
+    s.call(&Call::Mint(MINTERS[0], EVIL, 600)).unwrap();
+    assert!(s.call(&Call::Mint(MINTERS[1], EVIL, 1)).is_err());
+    assert!(s.call(&Call::Mint(MINTERS[1], HOLDER, 401)).is_err());
 }
 
 /// The search has to be able to fail. If nobody watches, it finds the theft.
 #[test]
 fn the_search_finds_the_theft_when_no_guardian_watches() {
-    let (what, path) = search(4, false, false).broken.expect("found nothing");
+    let (what, path) = search(start(), 4, false, false)
+        .broken
+        .expect("found nothing");
+    assert_eq!(path.len(), 4, "{what} {path:?}");
+}
+
+#[test]
+fn the_search_finds_an_open_lock_when_no_guardian_watches() {
+    let (what, path) = search(locked(), 4, false, false)
+        .broken
+        .expect("found nothing");
     assert_eq!(path.len(), 4, "{what} {path:?}");
 }
 

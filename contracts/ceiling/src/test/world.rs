@@ -32,6 +32,7 @@ pub fn waits() -> Timing {
         grace: 3 * DAY,
         pause: DAY,
         recovery: 4 * DAY,
+        fresh: 7 * DAY,
     }
 }
 
@@ -67,12 +68,17 @@ impl World {
             owner: owner.clone(),
             guardians: vec![&env, g[0].clone(), g[1].clone(), g[2].clone()],
             compliance: Some(officer.clone()),
+            auditor: None,
             window,
             mint: LIMIT,
             clawback: 100,
             timing: waits(),
         };
-        let minters = vec![&env, (m.clone(), 600_i128), (m2.clone(), 600)];
+        let minters = vec![
+            &env,
+            (m.clone(), 600_i128, None::<Address>),
+            (m2.clone(), 600, None),
+        ];
         let id = env.register(Ceiling, (setup, minters));
         let sac = StellarAssetClient::new(&env, &asset.address());
         sac.set_admin(&id);

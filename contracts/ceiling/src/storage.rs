@@ -1,7 +1,7 @@
 //! Every entry is instance or persistent, never temporary. An archived
 //! persistent entry must be restored before it can be read, so letting state
 //! expire can never look like an empty meter.
-use crate::types::{Ballot, Error, MeterState, Minter, Operation, Pause, Queue, Timing};
+use crate::types::{Backing, Ballot, Error, MeterState, Minter, Operation, Pause, Queue, Timing};
 use ceiling_core::{Meter, MeterError, SLOTS};
 use soroban_sdk::{contracttype, Address, Env, IntoVal, TryFromVal, Val, Vec};
 
@@ -21,6 +21,7 @@ pub enum Key {
     GuardianEpoch,
     Compliance,
     ComplianceEpoch,
+    Auditor,
     Window,
     Timing,
     Pauses,
@@ -29,6 +30,7 @@ pub enum Key {
     // Persistent.
     MintMeter,
     ClawbackMeter,
+    Backing,
     Minter(Address),
     /// The lane an address queues in. Given out with its first role.
     Lane(Address),
@@ -87,6 +89,16 @@ pub fn timing(env: &Env) -> Timing {
 }
 pub fn compliance(env: &Env) -> Option<Address> {
     instance(env, &Key::Compliance)
+}
+pub fn auditor(env: &Env) -> Option<Address> {
+    instance(env, &Key::Auditor)
+}
+pub fn backing(env: &Env) -> Backing {
+    read(env, &Key::Backing).unwrap_or(Backing {
+        minted: 0,
+        confirmed: 0,
+        fresh_until: 0,
+    })
 }
 pub fn epoch(env: &Env, key: &Key) -> u32 {
     instance(env, key).unwrap_or(0)

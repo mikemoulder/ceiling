@@ -7,10 +7,12 @@ use soroban_sdk::{
     Address, IntoVal, Symbol, Val, Vec,
 };
 
-fn calls(w: &World) -> std::vec::Vec<(&'static str, &Address, Vec<Val>)> {
+type Call<'a> = (&'static str, &'a Address, Vec<Val>);
+
+fn calls<'a>(w: &'a World, auditor: Option<&'a Address>) -> std::vec::Vec<Call<'a>> {
     let e = &w.env;
     let (h, amount) = (&w.holder, 1i128);
-    std::vec![
+    let mut calls = std::vec![
         ("mint", &w.m, (&w.m, h, amount).into_val(e)),
         ("request_mint", &w.m, (&w.m, h, amount).into_val(e)),
         (
@@ -31,7 +33,13 @@ fn calls(w: &World) -> std::vec::Vec<(&'static str, &Address, Vec<Val>)> {
         ("vote_recovery", &w.g[0], (&w.g[0], h).into_val(e)),
         ("revoke_compliance", &w.g[0], (&w.g[0],).into_val(e)),
         ("revoke_minter", &w.g[0], (&w.g[0], &w.m2).into_val(e)),
-    ]
+    ];
+    calls.extend(
+        auditor
+            .iter()
+            .map(|a| ("confirm", *a, (*a, amount).into_val(e))),
+    );
+    calls
 }
 
 fn call(w: &World, name: &str, args: &Vec<Val>, signer: Option<&Address>) -> bool {
@@ -60,12 +68,15 @@ fn call(w: &World, name: &str, args: &Vec<Val>, signer: Option<&Address>) -> boo
 #[test]
 fn every_call_needs_exactly_its_own_signer() {
     let w = World::new();
+    let auditor = w.addr();
+    w.enact(Change::SetAuditor(auditor.clone()));
+    w.c.confirm(&auditor, &1_000);
     w.c.mint(&w.m, &w.holder, &10);
     w.c.request_mint(&w.m, &w.holder, &10);
     let everyone = [
-        &w.owner, &w.g[0], &w.g[1], &w.g[2], &w.m, &w.m2, &w.officer, &w.holder,
+        &w.owner, &w.g[0], &w.g[1], &w.g[2], &w.m, &w.m2, &w.officer, &w.holder, &auditor,
     ];
-    for (name, right, args) in calls(&w) {
+    for (name, right, args) in calls(&w, Some(&auditor)) {
         assert!(!call(&w, name, &args, None), "{name} worked unsigned");
         for signer in everyone.iter().filter(|s| **s != right) {
             assert!(
@@ -91,6 +102,7 @@ fn signing_correctly_without_the_role_fails() {
         assert_eq!(w.c.try_request_mint(who, &x, &1), Err(Ok(Error::NotMinter)));
     }
     for who in [&x, &w.owner, &w.g[0], &w.m] {
+        assert_eq!(w.c.try_confirm(who, &1), Err(Ok(Error::NotAuditor)));
         assert_eq!(w.c.try_clawback(who, &x, &1), Err(Ok(Error::NotCompliance)));
         assert_eq!(
             w.c.try_request_clawback(who, &x, &1),
@@ -120,6 +132,7 @@ fn one_address_cannot_collect_roles() {
     for taken in [&w.owner, &w.g[0], &w.m, &w.officer, &w.id] {
         for change in [
             Change::SetCompliance(taken.clone()),
+            Change::SetAuditor(taken.clone()),
             Change::AddGuardian(taken.clone()),
             Change::TransferOwner(taken.clone()),
         ] {

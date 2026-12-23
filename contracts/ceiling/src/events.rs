@@ -10,6 +10,14 @@ pub struct Minted {
     pub amount: i128,
 }
 
+/// The auditor's word on how many units may exist in total.
+#[contractevent]
+pub struct Confirmed {
+    #[topic]
+    pub auditor: Address,
+    pub total: i128,
+}
+
 #[contractevent]
 pub struct ClawedBack {
     #[topic]

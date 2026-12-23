@@ -10,6 +10,10 @@ use std::vec;
 
 /// Numbered addresses: owner, three guardians, two minters, officer, spares.
 const PEOPLE: u8 = 12;
+/// The spare that mints may also go to.
+const VAULT: u8 = 11;
+/// The spare that is most often the auditor.
+const AUDITOR: u8 = 7;
 
 struct Pair {
     w: World,
@@ -49,6 +53,7 @@ impl Pair {
             grace: t.grace,
             pause: t.pause,
             recovery: t.recovery,
+            fresh: t.fresh,
         };
         let limits = (LIMIT as i64, 100);
         let minters = [(4, 600), (5, 600)];
@@ -79,6 +84,9 @@ impl Pair {
     }
 
     fn who(&self, n: u8) -> &Address {
+        if n == model::HOLDER {
+            return &self.w.holder;
+        }
         &self.people[n as usize]
     }
 
@@ -91,6 +99,10 @@ impl Pair {
             M::Delay(delay) => Change::Delay(*delay),
             M::SetMinter(a, limit) => Change::SetMinter(who(a), (*limit).into()),
             M::RemoveMinter(a) => Change::RemoveMinter(who(a)),
+            M::PinMinter(a, to) => Change::PinMinter(who(a), who(to)),
+            M::UnpinMinter(a) => Change::UnpinMinter(who(a)),
+            M::SetAuditor(a) => Change::SetAuditor(who(a)),
+            M::RemoveAuditor => Change::RemoveAuditor,
             M::SetCompliance(a) => Change::SetCompliance(who(a)),
             M::RemoveCompliance => Change::RemoveCompliance,
             M::AddGuardian(a) => Change::AddGuardian(who(a)),
@@ -103,17 +115,20 @@ impl Pair {
     /// Makes the same call on the real contract.
     fn real(&self, call: &model::Call) -> Heard<model::Answer> {
         use model::{Answer::*, Call as M};
-        let (c, to) = (&self.w.c, &self.w.holder);
+        let (c, holder) = (&self.w.c, &self.w.holder);
         let who = |n: &u8| self.who(*n);
         let queued = |id: Option<u32>| id.map_or(Done, Queued);
         match call {
-            M::Mint(by, n) => heard(c.try_mint(who(by), to, &(*n).into())).map(|()| Done),
-            M::RequestMint(by, n) => {
-                heard(c.try_request_mint(who(by), to, &(*n).into())).map(Queued)
+            M::Mint(by, to, n) => heard(c.try_mint(who(by), who(to), &(*n).into())).map(|()| Done),
+            M::RequestMint(by, to, n) => {
+                heard(c.try_request_mint(who(by), who(to), &(*n).into())).map(Queued)
             }
-            M::Clawback(by, n) => heard(c.try_clawback(who(by), to, &(*n).into())).map(|()| Done),
+            M::Confirm(by, n) => heard(c.try_confirm(who(by), &(*n).into())).map(|()| Done),
+            M::Clawback(by, n) => {
+                heard(c.try_clawback(who(by), holder, &(*n).into())).map(|()| Done)
+            }
             M::RequestClawback(by, n) => {
-                heard(c.try_request_clawback(who(by), to, &(*n).into())).map(Queued)
+                heard(c.try_request_clawback(who(by), holder, &(*n).into())).map(Queued)
             }
             M::Configure(change) => heard(c.try_configure(&self.change(change))).map(queued),
             M::Execute(id) => heard(c.try_execute(&self.id(id))).map(|()| Done),
@@ -148,13 +163,23 @@ impl Pair {
         assert_eq!(real.timing.delay, model.timing.delay);
         assert_eq!(real.paused_until, model.paused_until());
         assert_eq!(self.ids.len() as u32, model.next_id);
-        assert_eq!(self.w.balance(), i128::from(model.held));
+        assert_eq!(real.auditor.as_ref(), model.auditor.map(|a| self.who(a)));
+        assert_eq!(real.backing.minted, i128::from(model.minted));
+        assert_eq!(real.backing.confirmed, i128::from(model.confirmed));
+        assert_eq!(real.backing.fresh_until, model.fresh_until);
+        for to in [model::HOLDER, VAULT] {
+            let held = model.held.get(&to).copied().unwrap_or(0);
+            assert_eq!(self.w.token.balance(self.who(to)), i128::from(held));
+        }
         for n in 0..PEOPLE {
             let room = self.w.c.minter_room(self.who(n)).map(|r| r.available);
             let expected = model
                 .active_minter(n)
                 .map(|m| m.limit.available(now, window));
             assert_eq!(room, expected.map(i128::from), "room of {n}");
+            let pinned = model.minters.get(&n).and_then(|m| m.to);
+            let real = self.w.c.pinned_to(self.who(n));
+            assert_eq!(real.as_ref(), pinned.map(|to| self.who(to)));
         }
         for id in 0..model.next_id {
             let real = self.w.c.operation(&self.id(&id));
@@ -173,6 +198,10 @@ fn amount() -> impl Strategy<Value = i64> {
     prop_oneof![1 => -2i64..1, 6 => 1i64..700, 1 => 700i64..5_000]
 }
 
+fn holder() -> impl Strategy<Value = u8> {
+    prop_oneof![3 => Just(model::HOLDER), 1 => Just(VAULT)]
+}
+
 fn change() -> impl Strategy<Value = model::Change> {
     use model::Change::*;
     let who = || 0..PEOPLE;
@@ -182,6 +211,11 @@ fn change() -> impl Strategy<Value = model::Change> {
         (0u64..12).prop_map(|half_days| Delay(half_days * DAY / 2)),
         (who(), -1i64..1_500).prop_map(|(a, n)| SetMinter(a, n)),
         who().prop_map(RemoveMinter),
+        (4u8..6, holder()).prop_map(|(a, to)| PinMinter(a, to)),
+        (who(), holder()).prop_map(|(a, to)| PinMinter(a, to)),
+        (4u8..6).prop_map(UnpinMinter),
+        prop_oneof![3 => Just(AUDITOR), 1 => who()].prop_map(SetAuditor),
+        Just(RemoveAuditor),
         who().prop_map(SetCompliance),
         Just(RemoveCompliance),
         who().prop_map(AddGuardian),
@@ -200,8 +234,9 @@ fn call() -> impl Strategy<Value = model::Call> {
     let officer = || prop_oneof![5 => Just(6u8), 1 => 0..PEOPLE];
     let id = || 0u32..12;
     prop_oneof![
-        4 => (minter(), amount()).prop_map(|(a, n)| Mint(a, n)),
-        2 => (minter(), amount()).prop_map(|(a, n)| RequestMint(a, n)),
+        4 => (minter(), holder(), amount()).prop_map(|(a, to, n)| Mint(a, to, n)),
+        2 => (minter(), holder(), amount()).prop_map(|(a, to, n)| RequestMint(a, to, n)),
+        3 => (prop_oneof![5 => Just(AUDITOR), 1 => anyone()], -1i64..6_000).prop_map(|(a, n)| Confirm(a, n)),
         2 => (officer(), amount()).prop_map(|(a, n)| Clawback(a, n)),
         1 => (officer(), amount()).prop_map(|(a, n)| RequestClawback(a, n)),
         6 => change().prop_map(Configure),

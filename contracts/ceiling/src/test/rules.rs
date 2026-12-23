@@ -144,13 +144,17 @@ fn the_constructor_refuses_unsafe_setups() {
         owner: a(),
         guardians: g.clone(),
         compliance: None,
+        auditor: None,
         mint: 1,
         clawback: 0,
         timing: waits(),
     };
     let build = |s: Setup| {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            env.register(Ceiling, (s, Vec::<(Address, i128)>::new(&env)))
+            env.register(
+                Ceiling,
+                (s, Vec::<(Address, i128, Option<Address>)>::new(&env)),
+            )
         }))
         .is_ok()
     };
@@ -177,6 +181,10 @@ fn the_constructor_refuses_unsafe_setups() {
         ..good.clone()
     }));
     assert!(!build(Setup {
+        auditor: Some(good.owner.clone()),
+        ..good.clone()
+    }));
+    assert!(!build(Setup {
         window: 1,
         ..good.clone()
     }));
@@ -199,6 +207,14 @@ fn the_constructor_refuses_unsafe_setups() {
         },
         Timing {
             pause: 0,
+            ..waits()
+        },
+        Timing {
+            fresh: 0,
+            ..waits()
+        },
+        Timing {
+            fresh: MAX_WAIT + 1,
             ..waits()
         },
         Timing {

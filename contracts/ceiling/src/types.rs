@@ -31,6 +31,13 @@ pub enum Error {
     /// A guardian cannot vote on its own removal.
     OwnRemoval = 120,
     TooManyMinters = 121,
+    /// The minter is pinned to another address.
+    WrongDestination = 122,
+    NotAuditor = 123,
+    /// The auditor has not confirmed anything lately.
+    StaleBacking = 124,
+    /// More than the auditor has confirmed.
+    NotBacked = 125,
 }
 
 #[contracttype]
@@ -47,6 +54,8 @@ pub struct Timing {
     /// How long replacing the owner by guardian vote waits. Also the longest
     /// that `delay` can be set to.
     pub recovery: u64,
+    /// How long an auditor's confirmation counts.
+    pub fresh: u64,
 }
 
 #[contracttype]
@@ -56,6 +65,8 @@ pub struct Setup {
     pub owner: Address,
     pub guardians: Vec<Address>,
     pub compliance: Option<Address>,
+    /// Confirms how many units are backed. Without one, backing is not checked.
+    pub auditor: Option<Address>,
     /// Length of every limit's window in seconds. Can never change.
     pub window: u64,
     /// Most that all minters together can mint in any window.
@@ -73,8 +84,14 @@ pub enum Change {
     /// A minter and its own limit.
     SetMinter(Address, i128),
     RemoveMinter(Address),
+    /// Lets a minter mint to one address only: the minter, then the address.
+    PinMinter(Address, Address),
+    UnpinMinter(Address),
     SetCompliance(Address),
     RemoveCompliance,
+    SetAuditor(Address),
+    /// Turns the backing check off.
+    RemoveAuditor,
     AddGuardian(Address),
     RemoveGuardian(Address),
     TransferOwner(Address),
@@ -132,6 +149,21 @@ pub struct Minter {
     /// Kept when the role is removed, so removing and re-adding a minter does
     /// not refill its limit.
     pub meter: MeterState,
+    /// The only address it may mint to, if it is pinned.
+    pub to: Option<Address>,
+}
+
+/// Running totals, because a total cannot be raced. An auditor who confirmed
+/// "500 more" could not know which mints happened before that arrived.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Backing {
+    /// Units that Ceiling has ever created.
+    pub minted: i128,
+    /// Units that it may have created in total, says the auditor.
+    pub confirmed: i128,
+    /// When the confirmation stops counting.
+    pub fresh_until: u64,
 }
 
 #[contracttype]
@@ -170,6 +202,8 @@ pub struct Status {
     pub window: u64,
     pub mint: Room,
     pub clawback: Room,
+    pub auditor: Option<Address>,
+    pub backing: Backing,
     pub timing: Timing,
     pub paused_until: u64,
     /// How many addresses have ever been able to queue. See `open`.
