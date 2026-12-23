@@ -73,6 +73,7 @@ export class CeilingBuild {
   readonly hash: string;
   readonly spec: contract.Spec;
   readonly #errors: Map<number, string>;
+  #uploading: Promise<void> | undefined;
 
   constructor(wasm: Uint8Array) {
     this.wasm = wasm;
@@ -81,14 +82,28 @@ export class CeilingBuild {
     this.#errors = new Map(this.spec.errorCases().map((e) => [Number(e.value), String(e.name)]));
   }
 
-  /** Uploads the code if the network does not have it yet, then deploys it. */
+  /** Makes sure the network has the code. Deployments at the same time share one upload. */
+  upload(from: Sender): Promise<void> {
+    this.#uploading ??= this.#upload(from).catch((error) => {
+      this.#uploading = undefined;
+      throw error;
+    });
+    return this.#uploading;
+  }
+
+  async #upload(from: Sender): Promise<void> {
+    const present = () => soroban.getContractWasmByHash(hash(this.wasm as Buffer)).then(() => true, () => false);
+    if (await present()) return;
+    const outcome = await sendContract(from, Op.uploadContractWasm({ wasm: this.wasm }));
+    // Somebody else may have uploaded the same code in the meantime.
+    if (!outcome.ok && !(await present())) must(outcome, 'upload Ceiling');
+  }
+
   async deploy(from: Sender, setup: Setup, minters: [string, bigint][]): Promise<Ceiling> {
-    const wasmHash = hash(this.wasm as Buffer);
-    const uploaded = await soroban.getContractWasmByHash(wasmHash).then(() => true, () => false);
-    if (!uploaded) must(await sendContract(from, Op.uploadContractWasm({ wasm: this.wasm })), 'upload Ceiling');
+    await this.upload(from);
     const operation = Op.createCustomContract({
       address: new Address(addressOf(from)),
-      wasmHash,
+      wasmHash: hash(this.wasm as Buffer),
       salt: crypto.getRandomValues(new Uint8Array(32)),
       constructorArgs: this.spec.funcArgsToScVals('__constructor', { setup, minters }),
     });

@@ -1,6 +1,7 @@
 /** Talking to Stellar. Transactions only ever go to testnet. Mainnet can be read by the scanner. */
 import {
   Account,
+  Address,
   BASE_FEE,
   Contract,
   Horizon,
@@ -130,7 +131,7 @@ function contractError(done: rpc.Api.GetTransactionResponse): string | undefined
 async function submit(tx: ReturnType<ReturnType<typeof build>['build']>, signers: Keypair[]): Promise<Outcome> {
   tx.sign(...signers);
   const sent = await soroban.sendTransaction(tx);
-  if (sent.status === 'ERROR') return { ok: false, reason: sent.errorResult?.toXDR('base64') ?? 'rejected' };
+  if (sent.status === 'ERROR') return { ok: false, reason: sent.errorResult?.result.type ?? 'rejected' };
   const done = await soroban.pollTransaction(sent.hash, { attempts: 40 });
   if (done.status === rpc.Api.GetTransactionStatus.SUCCESS) {
     return { ok: true, hash: sent.hash, value: done.returnValue && scValToNative(done.returnValue) };
@@ -143,6 +144,15 @@ export async function sendContract(from: Sender, operation: xdr.Operation): Prom
   const tx = build(await soroban.getAccount(addressOf(from)), [operation]).build();
   const simulated = await soroban.simulateTransaction(tx);
   if (rpc.Api.isSimulationError(simulated)) return { ok: false, reason: simulated.error };
+  // The sender's own approval comes with the transaction. Nobody else's does.
+  const others = (simulated.result?.auth ?? []).filter((a) => a.credentials.type !== 'sorobanCredentialsSourceAccount');
+  if (others.length > 0) {
+    const who = others.map(({ credentials: c }) => {
+      const signer = 'addressV2' in c ? c.addressV2 : 'address' in c ? c.address : undefined;
+      return signer ? Address.fromScAddress(signer.address).toString() : c.type;
+    });
+    return { ok: false, reason: `needs another signature: ${who.join(', ')}` };
+  }
   return submit(rpc.assembleTransaction(tx, simulated).build(), signersOf(from));
 }
 
