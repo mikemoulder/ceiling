@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { asError, patiently } from '../src/network.ts';
+import { Keypair } from '@stellar/stellar-sdk';
+import { asError, fund, patiently, soroban } from '../src/network.ts';
 
 const busy = { code: -32004, message: 'preflight queue full; retry later' };
 
@@ -15,10 +16,12 @@ function server(times: number, error: unknown) {
   return { ask, calls };
 }
 
-test('a busy server is asked again', async () => {
-  const { ask, calls } = server(2, busy);
-  assert.equal(await patiently(ask, [1, 1, 1]), 'answer');
-  assert.equal(calls.count, 3);
+test('a server that is busy or restarting is asked again', async () => {
+  for (const error of [busy, { response: { status: 502 } }, { response: { status: 429 } }]) {
+    const { ask, calls } = server(2, error);
+    assert.equal(await patiently(ask, [1, 1, 1]), 'answer');
+    assert.equal(calls.count, 3);
+  }
 });
 
 test('a server that stays busy is given up on, with its own reason', async () => {
@@ -28,7 +31,7 @@ test('a server that stays busy is given up on, with its own reason', async () =>
 });
 
 test('any other failure is not repeated', async () => {
-  for (const error of [new TypeError('fetch failed'), { code: -32602, message: 'bad request' }, undefined]) {
+  for (const error of [new TypeError('fetch failed'), { code: -32602, message: 'bad request' }, { response: { status: 404 } }, undefined]) {
     const { ask, calls } = server(1, error);
     await assert.rejects(patiently(ask, [1, 1]), (thrown) => thrown === error);
     assert.equal(calls.count, 1);
@@ -40,4 +43,17 @@ test('an error that is a plain object still says what went wrong', () => {
   assert.equal(asError('gone').message, 'gone');
   const error = new TypeError('fetch failed');
   assert.equal(asError(error), error);
+});
+
+test('a faucet that pays but answers with an error has still paid', async (t) => {
+  const replies = [500, 400, 400, 400, 400];
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: replies.shift() }));
+  const key = Keypair.random();
+  let looks = 0;
+  // The payment shows up on the ledger a little after the first answer.
+  t.mock.method(soroban, 'getAccount', async () => {
+    if (++looks < 2) throw new Error('Account not found');
+  });
+  assert.equal(await fund(key), key);
+  assert.equal(replies.length, 3);
 });

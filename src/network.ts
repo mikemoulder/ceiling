@@ -14,16 +14,20 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 
-/** What the public servers answer when too many dry runs are waiting. */
-const BUSY = -32004;
+/** The public servers are overloaded or being restarted, which passes. */
+function isPassing(error: unknown): boolean {
+  const { code, response } = (error ?? {}) as { code?: unknown; response?: { status?: number } };
+  // -32004 means that too many dry runs are waiting.
+  return code === -32004 || [429, 502, 503, 504].includes(response?.status ?? 0);
+}
 
-/** Waits and asks again while `ask` fails because the server is busy. Other failures pass through. */
+/** Waits and asks again while `ask` fails for a reason that passes. Other failures pass through. */
 export async function patiently<T>(ask: () => Promise<T>, waits = [1_000, 2_000, 4_000, 8_000, 16_000]): Promise<T> {
   for (const wait of waits) {
     try {
       return await ask();
     } catch (error) {
-      if ((error as { code?: unknown } | undefined)?.code !== BUSY) throw error;
+      if (!isPassing(error)) throw error;
       // Spread out, so that everyone who was turned away does not return together.
       await new Promise((done) => setTimeout(done, wait * (0.5 + Math.random())));
     }
@@ -31,8 +35,23 @@ export async function patiently<T>(ask: () => Promise<T>, waits = [1_000, 2_000,
   return ask();
 }
 
-/** Only dry runs are repeated. They change nothing, so asking twice is safe. */
+/** Repeats questions only, which change nothing. A transaction is never sent twice. */
 class PatientServer extends rpc.Server {
+  override getAccount(...args: Parameters<rpc.Server['getAccount']>) {
+    return patiently(() => super.getAccount(...args));
+  }
+  override getTransaction(...args: Parameters<rpc.Server['getTransaction']>) {
+    return patiently(() => super.getTransaction(...args));
+  }
+  override getLatestLedger() {
+    return patiently(() => super.getLatestLedger());
+  }
+  override getLedgers(...args: Parameters<rpc.Server['getLedgers']>) {
+    return patiently(() => super.getLedgers(...args));
+  }
+  override getEvents(...args: Parameters<rpc.Server['getEvents']>) {
+    return patiently(() => super.getEvents(...args));
+  }
   override simulateTransaction(...args: Parameters<rpc.Server['simulateTransaction']>) {
     return patiently(() => super.simulateTransaction(...args));
   }
@@ -84,10 +103,17 @@ export function must(outcome: Outcome, what: string): { hash: string; value: unk
 
 export const txLink = (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`;
 
+const isFunded = (address: string) => soroban.getAccount(address).then(() => true, () => false);
+
+/**
+ * Gives a new account test money. The faucet sometimes pays and still answers
+ * with an error, and then refuses because the account exists. So after a
+ * failure the ledger decides whether it worked.
+ */
 export async function fund(key: Keypair): Promise<Keypair> {
   for (let attempt = 1; ; attempt++) {
     const reply = await fetch(`https://friendbot.stellar.org?addr=${key.publicKey()}`);
-    if (reply.ok) return key;
+    if (reply.ok || (await isFunded(key.publicKey()))) return key;
     if (attempt === 4) throw new Error(`Friendbot refused to fund an account (${reply.status})`);
     await new Promise((done) => setTimeout(done, attempt * 1_500));
   }
