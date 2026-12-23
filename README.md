@@ -32,7 +32,8 @@ npm run judge
 
 You need Node 22.12 or newer. No wallet, no Rust, no API key. In about three
 minutes this creates two identical funds on testnet, moves one under Ceiling,
-steals the issuer and minter keys, and tries to print a billion units of each. Each step prints a link to its transaction. A refused call normally never
+steals the issuer and minter keys, and tries to print a billion units of each.
+Each step prints a link to its transaction. A refused call normally never
 reaches the ledger, so the biggest one is forced onto it for you to look up.
 
 The same run works in a browser with `npm run dev`.
@@ -45,11 +46,11 @@ The same run works in a browser with `npm run dev`.
 The run recorded in [evidence/judge-run.json](evidence/judge-run.json), on testnet:
 
 - Ceiling contract:
-  [`CA3DG63LI4BSCLFPQWRZ2U2H3O6YX64K5Q5WTDYCIYB2VIB6KZUFUC76`](https://stellar.expert/explorer/testnet/contract/CA3DG63LI4BSCLFPQWRZ2U2H3O6YX64K5Q5WTDYCIYB2VIB6KZUFUC76)
-- Fund A: [a billion units printed with the issuer key](https://stellar.expert/explorer/testnet/tx/dff155dec40aab41999cb4c8d04444ec3803aed75cfda7df0844c0c818af1908)
-- Fund B: [a billion refused on the ledger, contract error 4, `OverLimit`](https://stellar.expert/explorer/testnet/tx/9b235d13cb25d4dde41c2d8cd32a597b68e2222a721e3488115796dcfed89fd1)
-- Fund B: [the daily limit of 1,000](https://stellar.expert/explorer/testnet/tx/63890aa10f85d3e5b113579ae58b779bb50b47158029b946f6ac4b4fdddd3d69)
-- Fund B: [one guardian cancels a queued billion](https://stellar.expert/explorer/testnet/tx/7c90179b3ece6687b4ab352088c8a74e9b1903deb1dbbb6944e1c386856bfba8)
+  [`CCVUOOGNKULSUBY3NNNZ2VZ4CAWFVGRFF7VTDBF4G4N7JLI5Z2PJAT7W`](https://stellar.expert/explorer/testnet/contract/CCVUOOGNKULSUBY3NNNZ2VZ4CAWFVGRFF7VTDBF4G4N7JLI5Z2PJAT7W)
+- Fund A: [a billion units printed with the issuer key](https://stellar.expert/explorer/testnet/tx/ca2ac52839d21a7ec7a78b49e262ba06b54791de76d57dde0f06ba8a05758d46)
+- Fund B: [a billion refused on the ledger, contract error 104, `OverLimit`](https://stellar.expert/explorer/testnet/tx/be16f0b3024ba5afdbfd9a23c7d32a7c4c402f9d98c1d3d21945eef2060169d0)
+- Fund B: [the daily limit of 1,000](https://stellar.expert/explorer/testnet/tx/de8fad75f88cee0dda0a3f661741ba623fc9bddc32d4a23741f5744a1c962f36)
+- Fund B: [one guardian cancels a queued billion](https://stellar.expert/explorer/testnet/tx/bde94827e7234fb8827b2d9c5de9ca2231d6febe5c537d68a8ba892f7dce5aa1)
 
 ## How it works
 
@@ -87,7 +88,64 @@ npm run traps
 | A hash signer | **1,000,000 created** | refused |
 | A signer added while the tool runs | not tried | refused |
 
-`npm run scan -- CODE:ISSUER` lists these paths for any testnet asset.
+`npm run scan -- CODE:ISSUER` lists these paths for any testnet asset. Add
+`--mainnet` to read a mainnet one. The site has the same scanner.
+
+## Thirteen stories
+
+```sh
+npm run flows                    # all of them, about five minutes
+npm run flows -- race watcher    # only these
+```
+
+Each story makes its own asset, switches it with the real tool, and stops if a
+step goes differently than written. A refusal must also have the right reason.
+The recorded run has 115 steps and 73 transactions, all in
+[evidence/flows-run.json](evidence/flows-run.json).
+
+| Story | What it shows |
+| --- | --- |
+| `everyday` | The limit fills up, and comes back when the contract said it would |
+| `large-mint` | 5,000,000 units, announced, waited for and minted once |
+| `stolen-minter` | One guardian shuts the key off. Its replacement inherits the used-up limit |
+| `race` | A thief queues thefts while the guardian and the owner are signing |
+| `stolen-owner` | Guardians cancel, vote in a new owner and restore the limit |
+| `rogue-guardian` | A guardian pauses and objects, and still gets removed |
+| `compliance` | Freeze, claw back within a limit, wait for more, unfreeze |
+| `approved-holders` | A fund that only checked people may hold |
+| `new-owner` | The next owner has to sign, so a typo cannot lock everybody out |
+| `upgrade` | The asset moves to a second Ceiling. Holders notice nothing |
+| `watcher` | A guardian's watcher cancels a theft that nobody was awake for |
+| `board` | One guardian is a company that signs with two of three keys |
+| `holders` | Units from before the switch still move and can be redeemed |
+
+## Running it
+
+Every role works from the command line. Keys are read from files, never from
+arguments, where other programs could see them.
+
+```sh
+npm run ceiling -- help
+npm run ceiling -- keygen owner.key
+npm run ceiling -- deploy setup.json --key owner.key
+npm run ceiling -- switch FUND:GISSUER... --ceiling C... --key issuer.key
+npm run ceiling -- status --ceiling C...
+npm run ceiling -- set mint-limit 2,000,000 --ceiling C... --key owner.key
+```
+
+[examples/setup.json](examples/setup.json) shows what a deployment needs. When a
+command queues something, it prints one line for the guardians, such as
+`1000000 set mint-limit 2000000`.
+
+The promise depends on a guardian objecting in time, and people sleep. So each
+guardian can run a watcher:
+
+```sh
+npm run ceiling -- watch --approvals approved.txt --veto --ceiling C... --key guardian.key
+```
+
+It cancels whatever is not in the guardian's own file, word for word. If its
+key leaks, the thief can block and pause, but cannot create a single unit.
 
 ## What to look at
 
@@ -97,21 +155,39 @@ npm run traps
 | [contracts/ceiling](contracts/ceiling/src/lib.rs) | Roles, queue, vetoes, pauses and recovery |
 | [src/mint-paths.ts](src/mint-paths.ts) | Finds every way new units can be created |
 | [src/switch.ts](src/switch.ts) | Moves a live asset, safe against a thief who acts at the same time |
+| [src/watch.ts](src/watch.ts) | The guardian's watcher |
+| [src/flows.ts](src/flows.ts) | The thirteen stories |
 
-## Tests
+## How we know it holds
+
+| | What is checked | Result |
+| --- | --- | --- |
+| Proofs | The arithmetic of the rolling limit, for all inputs, with [Kani](https://model-checking.github.io/kani/) | 5 of 5 hold |
+| Every attack | Every order of up to 5 moves by a thief with the owner key, every minter key and one of three guardian keys | 369,605 states, none unsafe, all repairable |
+| Two versions | The contract against a [second description of the rules](crates/ceiling-model/src/lib.rs), call by call | Same answers, same state |
+| Planted bugs | 31 bugs, one at a time | A test fails for each |
+| Testnet | The theft, the leftovers and thirteen stories | As written |
+
+This work found three real bugs in earlier versions. In the worst one, a thief
+could make a guardian's emergency call fail by queueing something at the right
+moment. [docs/verification.md](docs/verification.md) explains each check, what
+it cannot show, and what it found.
 
 ```sh
-cargo test                        # contract and limit, needs Rust
-npm test                          # mint-path rules
-python3 scripts/planted_bugs.py   # plants 28 bugs and requires a failing test for each
+cargo test                        # contract, limit, model and every attack. Needs Rust
+npm test                          # client, command line and watcher
+cargo kani -p ceiling-core        # the proofs. Needs Kani, takes a few minutes
+python3 scripts/planted_bugs.py   # takes about ten minutes
+npm run costs                     # what each call costs when Ceiling is full
 ```
 
-- The limit is compared with a brute-force answer over random histories.
-- Random runs give an attacker every minter key and the owner key, and check
-  that no window ever goes over the limit.
-- The WebAssembly in `artifacts/` is what the commands deploy. Rebuild it with
-  `stellar contract build --package ceiling --out-dir artifacts`. The hash
-  should be `54c4f7ada2cf0ed0a2c12e0159fe6f0f3ffcc81af696912de8938d4b2ba0a629`.
+With nine guardians and every queue full, no call uses more than 1.3% of what
+one transaction may use, and the dearest costs 0.055 XLM
+([evidence/costs-run.json](evidence/costs-run.json)).
+
+The WebAssembly in `artifacts/` is what the commands deploy. Rebuild it with
+`stellar contract build --package ceiling --out-dir artifacts`. The hash should
+be `058825faf7d6bf80a0546501f7994eeaabb6b0c1369af2fbd0aad046c1029c61`.
 
 ## What it does not do
 

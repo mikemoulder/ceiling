@@ -9,3 +9,4 @@ test_snapshots/
 *.md
 !README.md
 !/docs/*.md
+__pycache__/

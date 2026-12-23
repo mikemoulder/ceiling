@@ -55,6 +55,12 @@ is queued in public for `D`, and it goes through if no guardian objects.
   another's.
 - **Lengthening the delay is instant but has a roof.** Without one, a stolen
   owner key could make every later repair wait for months.
+- **What a call touches never depends on others.** A transaction names its
+  ledger entries before it is sent, and fails if it needs another. With one
+  counter for all operations, or a cleanup that deletes them one by one, a thief
+  could queue something at the right moment and make a guardian's call fail. So
+  every address queues in a lane of its own, and losing a role empties the lane
+  in one write.
 - **State is never temporary.** An archived entry must be restored before use,
   so expiry cannot be mistaken for an empty meter.
 

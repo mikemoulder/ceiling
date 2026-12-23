@@ -1,0 +1,75 @@
+# How Ceiling is checked
+
+Each check below can see something that the others cannot. None of them is an
+audit.
+
+## Proofs for all inputs
+
+[`crates/ceiling-core/src/proofs.rs`](../crates/ceiling-core/src/proofs.rs), with
+`cargo kani -p ceiling-core`.
+
+The promise is that no interval as long as the window ever sees more than the
+limit. Kani proves the steps it rests on, for all inputs in the ranges stated in
+the file:
+
+1. Accepting an amount leaves the counted total within the limit.
+2. An interval shorter than the window touches at most 25 buckets.
+3. Moving forward in time clears exactly the buckets that are new.
+4. Two buckets that are counted at the same time never share a slot.
+5. Changing the limit never forgets a past charge.
+
+By 2, 3 and 4, everything accepted in such an interval is still counted when its
+last amount is accepted. By 1, that total is within the limit. That last step is
+an argument for people to read, not something Kani checked. The random tests in
+[`guarantee.rs`](../crates/ceiling-core/tests/guarantee.rs) compare the whole
+meter with a brute-force answer.
+
+## Every attack up to a depth
+
+[`crates/ceiling-model`](../crates/ceiling-model/src/lib.rs) describes the rules a
+second time, without a blockchain. Because it is small and fast, a
+[search](../crates/ceiling-model/tests/every_attack.rs) can try every order of
+moves instead of random ones. The thief holds the owner key, every minter key
+and one of three guardian keys. In every state it reaches, the search checks:
+
+- **Safety.** No more than the limit was created in any window.
+- **Repair.** The honest guardians can still take the thief's keys out of power.
+
+Five moves give 369,605 different states, which `cargo test` covers. Six give
+3,989,137. Run those with `CEILING_DEPTH=6`. Two tests make sure that the search
+can find trouble at all: when no guardian is watching it finds the theft in four
+moves, and with half of the guardians it finds the takeover that the threat
+model admits.
+
+It cannot show anything about longer attacks, and it uses a few fixed amounts.
+
+## The contract against the model
+
+[`lockstep.rs`](../contracts/ceiling/src/test/lockstep.rs) makes the same random
+calls on the real contract and on the model. Both must give the same answer,
+down to the error code, and end in the same state. Without this, the search
+would only prove things about the model.
+
+## Planted bugs
+
+[`planted_bugs.py`](../scripts/planted_bugs.py) breaks the code in 31 ways, one at
+a time, and requires a test to fail each time.
+
+## The real network
+
+`npm run judge`, `npm run traps` and `npm run flows` run on testnet, with the
+real asset contract, real fees and real clocks. The recorded runs are in
+[`evidence`](../evidence).
+
+## What this found
+
+| Bug in an earlier version | Found by |
+| --- | --- |
+| A thief who queued an operation while a guardian or the owner was signing made their transaction fail. It could be repeated to delay a rescue | Filling every queue at once on testnet |
+| "Not enough balance" from the asset contract was reported as "too few guardians", because both used number 10 | The contract against the model |
+| A longer window made the meter forget, so a stolen owner key could mint twice the limit | Review |
+
+The first is worth a closer look, because contract tests do not enforce the rule
+it broke. The `race` story now plays that attack on testnet, and
+`a_thief_cannot_change_what_the_defenders_calls_touch` counts ledger entries, so
+that it cannot come back unnoticed.
