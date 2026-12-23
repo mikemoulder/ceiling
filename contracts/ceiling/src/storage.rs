@@ -17,8 +17,11 @@ pub enum Key {
     Owner,
     OwnerEpoch,
     Guardians,
+    /// Bumped whenever the guardians change. Votes only count within one epoch.
+    GuardianEpoch,
     Compliance,
     ComplianceEpoch,
+    Window,
     Timing,
     Pauses,
     NextId,
@@ -73,6 +76,9 @@ pub fn owner(env: &Env) -> Address {
 }
 pub fn guardians(env: &Env) -> Vec<Address> {
     must(env, &Key::Guardians)
+}
+pub fn window(env: &Env) -> u64 {
+    must(env, &Key::Window)
 }
 pub fn timing(env: &Env) -> Timing {
     must(env, &Key::Timing)

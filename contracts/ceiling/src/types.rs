@@ -28,14 +28,7 @@ pub enum Error {
     NotYourPause = 19,
     /// A guardian cannot vote on its own removal.
     OwnRemoval = 20,
-}
-
-/// At most `amount` in any `window` seconds.
-#[contracttype]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Limit {
-    pub amount: i128,
-    pub window: u64,
+    TooManyMinters = 21,
 }
 
 #[contracttype]
@@ -61,19 +54,22 @@ pub struct Setup {
     pub owner: Address,
     pub guardians: Vec<Address>,
     pub compliance: Option<Address>,
-    /// Across all minters together.
-    pub mint: Limit,
-    pub clawback: Limit,
+    /// Length of every limit's window in seconds. Can never change.
+    pub window: u64,
+    /// Most that all minters together can mint in any window.
+    pub mint: i128,
+    pub clawback: i128,
     pub timing: Timing,
 }
 
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
-    MintLimit(Limit),
-    ClawbackLimit(Limit),
+    MintLimit(i128),
+    ClawbackLimit(i128),
     Delay(u64),
-    SetMinter(Address, Limit),
+    /// A minter and its own limit.
+    SetMinter(Address, i128),
     RemoveMinter(Address),
     SetCompliance(Address),
     RemoveCompliance,
@@ -104,6 +100,8 @@ pub struct Operation {
     pub ready_at: u64,
     pub expires_at: u64,
     pub vetoes: Vec<Address>,
+    /// The guardian set it was queued under.
+    pub guardian_epoch: u32,
 }
 
 #[contracttype]
@@ -137,6 +135,7 @@ pub struct Pause {
 pub struct Ballot {
     pub closes_at: u64,
     pub votes: Vec<Address>,
+    pub guardian_epoch: u32,
 }
 
 /// Room under a limit right now.
@@ -144,7 +143,6 @@ pub struct Ballot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Room {
     pub limit: i128,
-    pub window: u64,
     pub used: i128,
     pub available: i128,
 }
@@ -158,6 +156,7 @@ pub struct Status {
     pub owner: Address,
     pub guardians: Vec<Address>,
     pub compliance: Option<Address>,
+    pub window: u64,
     pub mint: Room,
     pub clawback: Room,
     pub timing: Timing,

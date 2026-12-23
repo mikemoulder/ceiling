@@ -77,9 +77,9 @@ proptest! {
                 3 if stolen.minters => { let _ = w.c.try_request_mint(&w.m, &evil[0], &(big * 1_000)); }
                 4..=6 if stolen.owner => {
                     let change = match n % 9 {
-                        0 => Change::MintLimit(limit(big * 1_000, DAY)),
-                        1 => Change::MintLimit(limit(LIMIT, u64::from(n % 5 + 1) * DAY)),
-                        2 => Change::SetMinter(pick.clone(), limit(big * 1_000, DAY)),
+                        0 => Change::MintLimit(big * 1_000),
+                        1 => Change::MintLimit(LIMIT - i128::from(n % 500)),
+                        2 => Change::SetMinter(pick.clone(), big * 1_000),
                         3 => Change::Delay(DAY),
                         4 => Change::AddGuardian(pick.clone()),
                         5 => Change::RemoveGuardian(w.g[n as usize / 9 % 3].clone()),

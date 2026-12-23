@@ -2,9 +2,8 @@
 //!
 //! # Guarantee
 //!
-//! While the window length is unchanged, the amounts accepted inside **any**
-//! interval of `secs` seconds never add up to more than the limit in force at
-//! the last acceptance in that interval. Not just calendar-aligned intervals.
+//! The amounts accepted inside **any** interval of `secs` seconds never add up
+//! to more than the limit in force at the last acceptance in that interval. Not just calendar-aligned intervals.
 //!
 //! A counter that resets every period does not have this property: spending the
 //! whole limit just before a reset and again just after it moves twice the
@@ -119,26 +118,12 @@ impl Meter {
             .find(|&at| amount <= self.available(at))
     }
 
-    /// Changes the limit and the window without forgetting usage.
-    ///
-    /// Bucket boundaries move with the window length, so on a length change all
-    /// usage still counted is treated as if it happened now. That can only
-    /// delay capacity. Clearing it instead would hand out a fresh limit.
-    pub fn reconfigure(&mut self, now: u64, limit: i128, secs: u64) -> Result<(), MeterError> {
-        check_config(limit, secs)?;
-        if secs != self.secs {
-            let used = self.used(now);
-            let mut next = Self::new(now, limit, secs)?;
-            next.slots[(next.head % SLOTS as u64) as usize] = used;
-            *self = next;
-        }
+    /// Changes the limit and keeps all usage. The window is fixed for good: a
+    /// longer one would have to count charges that were already forgotten.
+    pub fn set_limit(&mut self, limit: i128) -> Result<(), MeterError> {
+        check_config(limit, self.secs)?;
         self.limit = limit;
         Ok(())
-    }
-
-    /// True when moving to (`limit`, `secs`) cannot let more through.
-    pub fn is_tighter(&self, limit: i128, secs: u64) -> bool {
-        limit <= self.limit && secs >= self.secs
     }
 }
 

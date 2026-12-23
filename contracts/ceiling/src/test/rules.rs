@@ -71,23 +71,18 @@ fn a_matured_operation_goes_stale() {
 #[test]
 fn tightening_is_instant_and_loosening_waits() {
     let w = World::new();
-    assert_eq!(w.c.configure(&Change::MintLimit(limit(500, DAY))), None);
+    assert_eq!(w.c.configure(&Change::MintLimit(500)), None);
     assert_eq!(w.c.status().mint.limit, 500);
     assert_eq!(w.c.configure(&Change::Delay(3 * DAY)), None);
-    assert_eq!(
-        w.c.configure(&Change::SetMinter(w.m.clone(), limit(1, DAY))),
-        None
-    );
+    assert_eq!(w.c.configure(&Change::SetMinter(w.m.clone(), 1)), None);
     assert_eq!(w.c.configure(&Change::RemoveMinter(w.m2.clone())), None);
 
     for change in [
-        Change::MintLimit(limit(501, DAY)),
-        // Less per window, but the window is shorter.
-        Change::MintLimit(limit(499, HOUR)),
-        Change::ClawbackLimit(limit(101, DAY)),
+        Change::MintLimit(501),
+        Change::ClawbackLimit(101),
         Change::Delay(2 * DAY),
-        Change::SetMinter(w.m.clone(), limit(2, DAY)),
-        Change::SetMinter(w.m2.clone(), limit(1, DAY)),
+        Change::SetMinter(w.m.clone(), 2),
+        Change::SetMinter(w.m2.clone(), 1),
     ] {
         assert!(w.c.configure(&change).is_some(), "{change:?}");
     }
@@ -112,7 +107,7 @@ fn freeze_and_clawback_still_work_after_the_handover() {
     let w = World::new();
     w.c.mint(&w.m, &w.holder, &600);
     w.c.set_authorized(&w.officer, &w.holder, &false);
-    assert!(w.token.try_transfer(&w.holder, &w.addr(), &1).is_err());
+    assert!(w.token.try_transfer(&w.holder, w.addr(), &1).is_err());
     w.c.set_authorized(&w.officer, &w.holder, &true);
     w.c.clawback(&w.officer, &w.holder, &100);
     assert_eq!(
@@ -143,17 +138,18 @@ fn the_constructor_refuses_unsafe_setups() {
     let token = env.register_stellar_asset_contract_v2(a()).address();
     let g = vec![&env, a(), a(), a()];
     let good = Setup {
+        window: DAY,
         token,
         owner: a(),
         guardians: g.clone(),
         compliance: None,
-        mint: limit(1, DAY),
-        clawback: limit(0, DAY),
+        mint: 1,
+        clawback: 0,
         timing: waits(),
     };
     let build = |s: Setup| {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            env.register(Ceiling, (s, Vec::<(Address, Limit)>::new(&env)))
+            env.register(Ceiling, (s, Vec::<(Address, i128)>::new(&env)))
         }))
         .is_ok()
     };
@@ -180,7 +176,7 @@ fn the_constructor_refuses_unsafe_setups() {
         ..good.clone()
     }));
     assert!(!build(Setup {
-        mint: limit(1, 1),
+        window: 1,
         ..good.clone()
     }));
     for bad in [

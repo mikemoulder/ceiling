@@ -25,10 +25,6 @@ pub struct World {
     pub holder: Address,
 }
 
-pub fn limit(amount: i128, window: u64) -> Limit {
-    Limit { amount, window }
-}
-
 pub fn waits() -> Timing {
     Timing {
         delay: 2 * DAY,
@@ -42,6 +38,10 @@ pub fn waits() -> Timing {
 impl World {
     /// Every role held by a different key, admin role handed over.
     pub fn new() -> Self {
+        Self::with_window(DAY)
+    }
+
+    pub fn with_window(window: u64) -> Self {
         let env = Env::default();
         env.ledger().set_timestamp(START);
         env.mock_all_auths();
@@ -56,15 +56,12 @@ impl World {
             owner: owner.clone(),
             guardians: vec![&env, g[0].clone(), g[1].clone(), g[2].clone()],
             compliance: Some(officer.clone()),
-            mint: limit(LIMIT, DAY),
-            clawback: limit(100, DAY),
+            window,
+            mint: LIMIT,
+            clawback: 100,
             timing: waits(),
         };
-        let minters = vec![
-            &env,
-            (m.clone(), limit(600, DAY)),
-            (m2.clone(), limit(600, DAY)),
-        ];
+        let minters = vec![&env, (m.clone(), 600_i128), (m2.clone(), 600)];
         let id = env.register(Ceiling, (setup, minters));
         let sac = StellarAssetClient::new(&env, &asset.address());
         sac.set_admin(&id);

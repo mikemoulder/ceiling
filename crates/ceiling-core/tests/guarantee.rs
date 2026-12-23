@@ -108,18 +108,14 @@ proptest! {
         if at > now { prop_assert!(meter.available(at - 1) < want); }
     }
 
-    /// Changing the settings never creates room by forgetting usage.
+    /// Lowering and raising the limit never creates room by forgetting usage.
     #[test]
-    fn reconfiguring_never_forgets(
-        a in 1u64..500, b in 1u64..500, spent in 1i128..100, later in 0u64..20_000,
-    ) {
-        let mut meter = Meter::new(0, 100, a * BUCKETS).unwrap();
+    fn changing_the_limit_never_forgets(spent in 1i128..100, limit in 0i128..200, later in 0u64..DAY) {
+        let mut meter = Meter::new(0, 100, DAY).unwrap();
         meter.charge(0, spent).unwrap();
-        let before = meter.used(later);
-        meter.reconfigure(later, 100, b * BUCKETS).unwrap();
-        prop_assert_eq!(meter.used(later), before);
-        meter.reconfigure(later, 1, b * BUCKETS).unwrap();
-        prop_assert_eq!(meter.used(later), before);
+        meter.set_limit(limit).unwrap();
+        prop_assert_eq!(meter.used(later), spent);
+        prop_assert_eq!(meter.available(later), (limit - spent).max(0));
     }
 
     #[test]
