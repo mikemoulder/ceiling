@@ -10,6 +10,8 @@
   "scripts": {
     "judge": "tsx scripts/judge.ts",
     "traps": "tsx scripts/traps.ts",
+    "flows": "tsx scripts/flows.ts",
+    "costs": "tsx scripts/costs.ts",
     "ceiling": "tsx scripts/ceiling.ts",
     "scan": "npm run -s ceiling -- scan",
     "test": "tsx --test test/*.test.ts",

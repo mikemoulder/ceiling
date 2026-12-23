@@ -1,0 +1,82 @@
+{
+  "ranAt": "2026-12-23T22:13:47.752Z",
+  "codeHash": "058825faf7d6bf80a0546501f7994eeaabb6b0c1369af2fbd0aad046c1029c61",
+  "ceiling": "CBRJ3NAMHPH7UK3BLTAJJNLGKQ5WVRHKD3HVY4O7PED6DUT7U777KIC5",
+  "limits": {
+    "instructions": 400000000,
+    "written": 132096,
+    "entries": 200
+  },
+  "calls": [
+    {
+      "label": "Mint",
+      "instructions": 1491291,
+      "written": 1656,
+      "entries": 3,
+      "feeXlm": 0.0014307
+    },
+    {
+      "label": "Claw back",
+      "instructions": 1193088,
+      "written": 832,
+      "entries": 2,
+      "feeXlm": 0.0012411
+    },
+    {
+      "label": "Freeze",
+      "instructions": 871252,
+      "written": 116,
+      "entries": 1,
+      "feeXlm": 0.0010871
+    },
+    {
+      "label": "Lower a limit",
+      "instructions": 1123969,
+      "written": 712,
+      "entries": 1,
+      "feeXlm": 0.0009018
+    },
+    {
+      "label": "Run a queued mint",
+      "instructions": 1277475,
+      "written": 320,
+      "entries": 3,
+      "feeXlm": 0.0013535
+    },
+    {
+      "label": "Veto",
+      "instructions": 1038861,
+      "written": 204,
+      "entries": 2,
+      "feeXlm": 0.0010228
+    },
+    {
+      "label": "Pause",
+      "instructions": 978207,
+      "written": 1348,
+      "entries": 2,
+      "feeXlm": 0.0548714
+    },
+    {
+      "label": "Revoke a minter",
+      "instructions": 1135199,
+      "written": 976,
+      "entries": 2,
+      "feeXlm": 0.0011118
+    },
+    {
+      "label": "Vote for a new owner",
+      "instructions": 1027826,
+      "written": 276,
+      "entries": 1,
+      "feeXlm": 0.0539364
+    },
+    {
+      "label": "Read the status",
+      "instructions": 1356024,
+      "written": 0,
+      "entries": 0,
+      "feeXlm": 0.0010292
+    }
+  ]
+}
