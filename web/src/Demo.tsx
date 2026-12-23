@@ -105,6 +105,9 @@ function Controls({ run, start, play }: ReturnType<typeof useRun>) {
             <button onClick={start}>Start again with new funds</button>
           )}
           {run.problem && <p className="hint">{run.problem}</p>}
+          <p className="hint">
+            <a href={`#watch=${run.ceiling}`}>Watch fund B live</a>, further down this page.
+          </p>
           <Log lines={run.lines} />
         </>
       );
@@ -127,6 +130,7 @@ export function Demo() {
         <a className="wordmark" href="#top">
           Ceiling
         </a>
+        <a href="#watch">Watch a fund</a>
         <a href="#scan">Scan an asset</a>
         <a href="#stories">Stories</a>
         <a href="#check">Check it yourself</a>

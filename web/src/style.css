@@ -152,6 +152,28 @@ form { display: grid; grid-template-columns: 1fr 160px auto; gap: 16px; align-it
 label { display: grid; gap: 6px; font-size: 15px; font-weight: 600; }
 input, select { font: inherit; font-size: 16px; font-weight: 400; width: 100%; height: 52px; padding: 0 14px; color: var(--ink); background: #fff; border: 1px solid var(--soft); border-radius: 4px; }
 input { font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace; font-size: 15px; text-overflow: ellipsis; }
+form.one { grid-template-columns: minmax(0, 560px); }
+.plain summary { grid-template-columns: 1fr 20px; padding: 13px 0; }
+.plain summary strong { font-size: 17px; font-weight: 560; }
+.stories.plain ol { margin-left: 0; }
+.plain .note { margin: 0 0 24px; }
+.more { margin-top: 28px; }
+form.two { grid-template-columns: 1fr auto; }
+.state { margin-top: 36px; padding-top: 18px; border-top: 2px solid var(--ink); font-size: 18px; font-weight: 640; }
+.state[data-bad='true'] { color: var(--bad-text); }
+.state + .split { margin-top: 28px; }
+.gauge dd { font-size: 15px; }
+.gauge strong { color: var(--ink); }
+.track { display: block; height: 14px; margin: 8px 0; background: #e1e6e9; border-right: 3px solid var(--ink); }
+.track span { display: block; height: 100%; background: var(--ink); transition: width 600ms var(--ease); }
+.queue { list-style: none; padding: 0; gap: 0; }
+.queue li { display: grid; gap: 2px; padding: 12px 0; border-top: 1px solid var(--rule); font-size: 15px; }
+.queue strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.feed-title { margin-top: 40px; }
+.feed { list-style: none; padding: 0; margin-top: 12px; font-size: 15px; }
+.feed li { display: grid; grid-template-columns: 120px 1fr auto; gap: 4px 24px; padding: 9px 0; border-top: 1px solid var(--rule); }
+.feed time, .feed a { color: var(--soft); }
+.feed span { overflow-wrap: anywhere; }
 button.link, button.link:hover:not(:disabled) { all: unset; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; color: var(--ink); }
 button.link:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 .problem { margin-top: 24px; color: var(--bad-text); font-weight: 600; }
@@ -189,7 +211,7 @@ footer .wordmark { color: var(--ink); }
   .log .result { text-align: left; }
   .log .result a { display: inline-block; padding: 6px 0; }
   button { width: 100%; }
-  form, summary { grid-template-columns: 1fr; }
+  form, form.one, form.two, summary, .feed li { grid-template-columns: 1fr; }
   #scan tr { display: grid; grid-template-columns: 1fr auto; }
   #scan tr > * { padding-right: 0; }
   #scan tbody th { width: auto; }

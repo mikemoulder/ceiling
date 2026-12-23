@@ -1,6 +1,7 @@
 import judge from '../../evidence/judge-run.json';
 import traps from '../../evidence/traps-run.json';
 import { txLink } from '../../src/network.ts';
+import { Monitor } from './Monitor.tsx';
 import { Stories } from './Stories.tsx';
 import { Scanner } from './Scanner.tsx';
 
@@ -99,6 +100,8 @@ function Rules() {
           <dd>Anything over the limit is queued for days. Any one guardian can cancel it.</dd>
           <dt>So does every change that adds risk</dt>
           <dd>Raising a limit, adding a minter and moving control all queue. Cutting a limit applies at once.</dd>
+          <dt>Two more locks, if you want them</dt>
+          <dd>An auditor confirms how many units are backed, and no mint may pass that. A minter can be pinned to one address.</dd>
           <dt>No single guardian can take over</dt>
           <dd>A guardian cannot create units, block its own removal, or hold a pause for more than half the time.</dd>
         </dl>
@@ -112,6 +115,8 @@ const STOLEN = [
   ['The issuer key', 'Nothing. It no longer signs.'],
   ['One minter key', 'Its own daily limit, until a guardian revokes it.'],
   ['Every minter key and the owner key', 'One daily limit per 24 hours, until guardians step in.'],
+  ['A minter key pinned to a vault', 'Nothing. New units can only go to the vault.'],
+  ['The auditor’s key', 'Nothing alone. It can stop minting, or lift its own check. The limits stay.'],
   ['One guardian key', 'Creates nothing. Can delay and cancel until the owner removes it.'],
   ['Half the guardians and the owner', 'Everything, after public delays. This is the trust Ceiling needs.'],
 ] as const;
@@ -162,7 +167,7 @@ function Check() {
         <div>
           <h3>What it does not do</h3>
           <ul>
-            <li>It does not check that new units are backed. It limits how many can appear.</li>
+            <li>It takes the auditor’s word for what is backed. It cannot look into a bank account.</li>
             <li>If every guardian sleeps through the delay, a queued mint goes through.</li>
             <li>It has not been audited, and it runs on testnet only.</li>
           </ul>
@@ -176,11 +181,13 @@ export function Details() {
   return (
     <>
       <main>
+        <Monitor />
         <Leaks />
         <Scanner />
         <Rules />
         <Worst />
         <Stories />
+
         <Check />
       </main>
       <footer>

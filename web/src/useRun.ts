@@ -1,9 +1,8 @@
 /** One live run on testnet: set up two funds, then play the thief step by step. */
 import { useCallback, useRef, useState } from 'react';
-import wasmUrl from '../../artifacts/ceiling.wasm?url';
-import { CeilingBuild } from '../../src/ceiling.ts';
 import { ACTS, buildStage, holdings, type Stage } from '../../src/demo.ts';
 import type { Outcome } from '../../src/network.ts';
+import { loadBuild } from './build.ts';
 
 export type ActName = keyof typeof ACTS;
 
@@ -30,7 +29,7 @@ export interface Line {
 export type Run =
   | { phase: 'recorded' }
   | { phase: 'building'; steps: string[] }
-  | { phase: 'live'; move: number; busy: boolean; lines: Line[]; held: { a: number; b: number }; problem?: string }
+  | { phase: 'live'; ceiling: string; move: number; busy: boolean; lines: Line[]; held: { a: number; b: number }; problem?: string }
   | { phase: 'failed'; reason: string };
 
 export function useRun() {
@@ -40,11 +39,10 @@ export function useRun() {
   const start = useCallback(async () => {
     setRun({ phase: 'building', steps: [] });
     try {
-      const wasm = new Uint8Array(await (await fetch(wasmUrl)).arrayBuffer());
-      stage.current = await buildStage(new CeilingBuild(wasm), (step) =>
+      stage.current = await buildStage(await loadBuild(), (step) =>
         setRun((r) => (r.phase === 'building' ? { ...r, steps: [...r.steps, step] } : r)),
       );
-      setRun({ phase: 'live', move: 0, busy: false, lines: [], held: { a: 0, b: 0 } });
+      setRun({ phase: 'live', ceiling: stage.current.ceiling.id, move: 0, busy: false, lines: [], held: { a: 0, b: 0 } });
     } catch (error) {
       setRun({ phase: 'failed', reason: error instanceof Error ? error.message : String(error) });
     }
@@ -62,7 +60,7 @@ export function useRun() {
       const { a, b } = await holdings(current);
       setRun((r) =>
         r.phase === 'live'
-          ? { phase: 'live', move: move + 1, busy: false, lines: [...r.lines, ...lines], held: { a: Number(a), b: Number(b) } }
+          ? { ...r, move: move + 1, busy: false, lines: [...r.lines, ...lines], held: { a: Number(a), b: Number(b) } }
           : r,
       );
     } catch {

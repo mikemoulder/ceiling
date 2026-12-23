@@ -13,6 +13,7 @@
     "stories": "tsx scripts/stories.ts",
     "flows": "tsx scripts/flows.ts",
     "costs": "tsx scripts/costs.ts",
+    "showcase": "tsx scripts/showcase.ts",
     "ceiling": "tsx scripts/ceiling.ts",
     "scan": "npm run -s ceiling -- scan",
     "test": "tsx --test test/*.test.ts",

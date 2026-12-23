@@ -22,8 +22,8 @@ export function Stories() {
               <span>{story}</span>
             </summary>
             <ol>
-              {(steps as Step[]).map(({ what, result, hash }) => (
-                <li key={`${what}${hash}`}>
+              {(steps as Step[]).map(({ what, result, hash }, at) => (
+                <li key={at}>
                   <span>{short(what)}</span>
                   <span className="result">
                     {result.startsWith('refused') ? <b>{short(result)}</b> : result}
