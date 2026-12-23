@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ceiling-core", "contracts/ceiling"]
+members = ["crates/ceiling-core", "crates/ceiling-model", "contracts/ceiling"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ rust-version = "1.92.0"
 [workspace.dependencies]
 soroban-sdk = "30.0.0"
 ceiling-core = { path = "crates/ceiling-core" }
+ceiling-model = { path = "crates/ceiling-model" }
 proptest = "1"
 
 [profile.release]
@@ -27,3 +28,7 @@ lto = true
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
+
+# The exhaustive search visits millions of states.
+[profile.dev.package.ceiling-model]
+opt-level = 3

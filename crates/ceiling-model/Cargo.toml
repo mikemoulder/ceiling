@@ -1,0 +1,8 @@
+[package]
+name = "ceiling-model"
+description = "What Ceiling should do, written a second time without a blockchain, so that every short attack can be tried."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false

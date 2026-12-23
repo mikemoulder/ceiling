@@ -332,6 +332,7 @@ name = "ceiling"
 version = "0.1.0"
 dependencies = [
  "ceiling-core",
+ "ceiling-model",
  "proptest",
  "soroban-sdk",
 ]
@@ -342,6 +343,10 @@ version = "0.1.0"
 dependencies = [
  "proptest",
 ]
+
+[[package]]
+name = "ceiling-model"
+version = "0.1.0"
 
 [[package]]
 name = "cfg-if"
