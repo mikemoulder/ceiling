@@ -94,8 +94,11 @@ impl Ceiling {
         if guardians(&env).len() < MIN_GUARDIANS {
             return Err(Error::TooFewGuardians);
         }
+        give_lane(&env, &env.current_contract_address())?;
+        give_lane(&env, &setup.owner)?;
         if let Some(officer) = setup.compliance {
             require_no_role(&env, &officer)?;
+            give_lane(&env, &officer)?;
             set_instance(&env, &Key::Compliance, &officer);
         }
         let now = env.ledger().timestamp();
@@ -232,7 +235,7 @@ impl Ceiling {
         } else {
             require_not_paused(&env)?;
         }
-        close(&env, id, &op.proposer);
+        close(&env, id);
         match op.action {
             Action::Mint(epoch, to, amount) => {
                 let role = minter(&env, &op.proposer).ok_or(Error::Void)?;
@@ -313,7 +316,7 @@ impl Ceiling {
         };
         let cancelled = op.vetoes.len() >= needed;
         if cancelled {
-            close(&env, id, &op.proposer);
+            close(&env, id);
         } else {
             write(&env, &Key::Operation(id), &op);
         }
@@ -438,7 +441,7 @@ impl Ceiling {
             clawback: room(&env, &meter(&env, &Key::ClawbackMeter)),
             timing: timing(&env),
             paused_until: paused_until(&env),
-            next_id: instance(&env, &Key::NextId).unwrap_or(0),
+            lanes: lanes(&env),
         }
     }
 
@@ -461,9 +464,9 @@ impl Ceiling {
         storage::operation(&env, id)
     }
 
-    /// Ids an address has queued. Some may have expired or been voided.
-    pub fn open(env: Env, proposer: Address) -> Vec<u32> {
-        storage::open(&env, &proposer)
+    /// Ids queued in one lane, counted from zero. Some may have expired.
+    pub fn open(env: Env, lane: u32) -> Vec<u32> {
+        lane_queue(&env, lane).open
     }
 }
 
@@ -561,17 +564,18 @@ fn require_same_guardians(env: &Env, op: &Operation) -> Result<(), Error> {
 
 fn queue(env: &Env, proposer: Address, action: Action, wait: u64) -> Result<u32, Error> {
     let now = env.ledger().timestamp();
-    let mut ids = Vec::new(env);
-    for id in open(env, &proposer).iter() {
-        match operation(env, id) {
-            Some(op) if now <= op.expires_at => ids.push_back(id),
-            _ => remove(env, &Key::Operation(id)),
+    let lane = lane(env, &proposer);
+    let mut queue = lane_queue(env, lane);
+    let mut open = Vec::new(env);
+    for id in queue.open.iter() {
+        if operation(env, id).is_some_and(|op| now <= op.expires_at) {
+            open.push_back(id);
         }
     }
-    if ids.len() >= MAX_OPEN {
+    if open.len() >= MAX_OPEN || queue.next >= LANE {
         return Err(Error::TooManyOpen);
     }
-    let id: u32 = instance(env, &Key::NextId).unwrap_or(0);
+    let id = lane * LANE + queue.next;
     let ready_at = now + wait;
     let op = Operation {
         proposer: proposer.clone(),
@@ -581,10 +585,11 @@ fn queue(env: &Env, proposer: Address, action: Action, wait: u64) -> Result<u32,
         vetoes: Vec::new(env),
         guardian_epoch: epoch(env, &Key::GuardianEpoch),
     };
-    ids.push_back(id);
+    open.push_back(id);
+    queue.next += 1;
+    queue.open = open;
     write(env, &Key::Operation(id), &op);
-    write(env, &Key::Open(proposer.clone()), &ids);
-    set_instance(env, &Key::NextId, &(id + 1));
+    write(env, &Key::Queue(lane), &queue);
     Queued {
         id,
         proposer,
@@ -596,21 +601,23 @@ fn queue(env: &Env, proposer: Address, action: Action, wait: u64) -> Result<u32,
     Ok(id)
 }
 
-fn close(env: &Env, id: u32, proposer: &Address) {
+fn close(env: &Env, id: u32) {
     remove(env, &Key::Operation(id));
-    let mut ids = open(env, proposer);
-    if let Some(at) = ids.first_index_of(id) {
-        ids.remove(at);
-        write(env, &Key::Open(proposer.clone()), &ids);
+    let mut queue = lane_queue(env, id / LANE);
+    if let Some(at) = queue.open.first_index_of(id) {
+        queue.open.remove(at);
+        write(env, &Key::Queue(id / LANE), &queue);
     }
 }
 
-/// Deletes everything an address has queued.
+/// Ends everything an address has queued. It must not touch the operations one
+/// by one: whoever is losing the role could queue another in the meantime and
+/// make this fail.
 fn drop_queue(env: &Env, proposer: &Address) {
-    for id in open(env, proposer).iter() {
-        remove(env, &Key::Operation(id));
-    }
-    remove(env, &Key::Open(proposer.clone()));
+    let lane = lane(env, proposer);
+    let mut queue = lane_queue(env, lane);
+    queue.open = Vec::new(env);
+    write(env, &Key::Queue(lane), &queue);
 }
 
 // ---- Changes ---------------------------------------------------------------
@@ -653,6 +660,7 @@ fn apply(env: &Env, change: Change) -> Result<(), Error> {
             if compliance(env).is_some() {
                 remove_compliance(env)?;
             }
+            give_lane(env, address)?;
             set_instance(env, &Key::Compliance, address);
         }
         Change::RemoveCompliance => {
@@ -702,6 +710,7 @@ fn set_minter(env: &Env, address: &Address, limit: i128) -> Result<(), Error> {
         }
         None => {
             require_no_role(env, address)?;
+            give_lane(env, address)?;
             let own = Meter::new(env.ledger().timestamp(), limit, window(env))?;
             Minter {
                 active: true,
@@ -751,6 +760,7 @@ fn set_guardians(env: &Env, all: &Vec<Address>) {
 fn set_owner(env: &Env, new_owner: &Address) -> Result<(), Error> {
     require_no_role(env, new_owner)?;
     new_owner.require_auth();
+    give_lane(env, new_owner)?;
     let old = owner(env);
     set_instance(env, &Key::Owner, new_owner);
     bump_epoch(env, &Key::OwnerEpoch);

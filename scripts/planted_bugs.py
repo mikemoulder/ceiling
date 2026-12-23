@@ -151,7 +151,7 @@ BUGS = [
     (
         'operation can run twice',
         CONTRACT,
-        '        close(&env, id, &op.proposer);\n        match op.action',
+        '        close(&env, id);\n        match op.action',
         '        match op.action',
     ),
     (
@@ -181,8 +181,27 @@ BUGS = [
     (
         'no cap on open operations',
         CONTRACT,
-        'if ids.len() >= MAX_OPEN {',
-        'if false && ids.len() >= MAX_OPEN {',
+        'if open.len() >= MAX_OPEN || queue.next >= LANE {',
+        'if false || queue.next >= LANE {',
+    ),
+    (
+        'a flood grows the cost of revoking',
+        CONTRACT,
+        '    queue.open = Vec::new(env);\n    write(env, &Key::Queue(lane), &queue);\n}',
+        '    for id in queue.open.iter() {\n        remove(env, &Key::Operation(id));\n    }\n'
+        '    queue.open = Vec::new(env);\n    write(env, &Key::Queue(lane), &queue);\n}',
+    ),
+    (
+        'everyone queues in one lane',
+        CONTRACT,
+        '    let lane = lane(env, &proposer);\n    let mut queue = lane_queue(env, lane);\n    let mut open',
+        '    let lane = 0;\n    let mut queue = lane_queue(env, lane);\n    let mut open',
+    ),
+    (
+        'an ended operation can still run',
+        'contracts/ceiling/src/storage.rs',
+        '.filter(|_| lane_queue(env, id / LANE).open.contains(id))',
+        '',
     ),
 ]
 

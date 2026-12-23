@@ -25,7 +25,7 @@ fn calls(w: &World) -> std::vec::Vec<(&'static str, &Address, Vec<Val>)> {
             (&w.officer, h, amount).into_val(e)
         ),
         ("configure", &w.owner, (Change::Delay(3 * DAY),).into_val(e)),
-        ("veto", &w.g[0], (&w.g[0], 0u32).into_val(e)),
+        ("veto", &w.g[0], (&w.g[0], w.open()[0]).into_val(e)),
         ("pause", &w.g[1], (&w.g[1],).into_val(e)),
         ("unpause", &w.g[1], (&w.g[1],).into_val(e)),
         ("vote_recovery", &w.g[0], (&w.g[0], h).into_val(e)),

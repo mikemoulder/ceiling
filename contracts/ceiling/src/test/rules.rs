@@ -58,7 +58,7 @@ fn a_large_mint_waits_then_anyone_can_execute_it() {
     w.c.execute(&id);
     assert_eq!(w.balance(), 5_000_000);
     assert_eq!(w.c.try_execute(&id), Err(Ok(Error::UnknownOperation)));
-    assert!(w.c.open(&w.m).is_empty());
+    assert_eq!(w.open_by(&w.m), 0);
 }
 
 #[test]

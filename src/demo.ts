@@ -32,6 +32,8 @@ export interface Stage {
   keys: Record<'issuerA' | 'issuerB' | 'thief' | 'owner' | 'minter' | 'guardian1' | 'guardian2' | 'guardian3', Keypair>;
   /** What the scanner found on fund B after the switch. */
   paths: MintPath[];
+  /** The mint the thief queued last. */
+  queued?: number;
 }
 
 export async function buildStage(
@@ -92,8 +94,11 @@ const mintArgs = ({ keys }: Stage, units: bigint) => ({
   amount: units * UNIT,
 });
 
-/** The operation queued last. */
-const latest = async (stage: Stage) => (await stage.ceiling.status()).next_id - 1;
+async function queueHaul(stage: Stage) {
+  const outcome = await stage.ceiling.call(stage.keys.minter, 'request_mint', mintArgs(stage, HAUL));
+  if (outcome.ok) stage.queued = outcome.value as number;
+  return outcome;
+}
 
 /** In the order a thief would try them. */
 export const ACTS = {
@@ -125,18 +130,18 @@ export const ACTS = {
   queueHaul: {
     label: 'Fund B: queue 1,000,000,000 for after the delay',
     expected: 'works',
-    run: (s) => s.ceiling.call(s.keys.minter, 'request_mint', mintArgs(s, HAUL)),
+    run: queueHaul,
   },
   veto: {
     label: 'One guardian cancels the queued mint',
     expected: 'works',
-    run: async (s) =>
-      s.ceiling.call(s.keys.guardian1, 'veto', { guardian: s.keys.guardian1.publicKey(), id: await latest(s) }),
+    run: (s) =>
+      s.ceiling.call(s.keys.guardian1, 'veto', { guardian: s.keys.guardian1.publicKey(), id: s.queued! }),
   },
   collect: {
     label: 'Fund B: collect the cancelled mint',
     expected: 'refused',
-    run: async (s) => s.ceiling.call(s.keys.thief, 'execute', { id: await latest(s) }),
+    run: (s) => s.ceiling.call(s.keys.thief, 'execute', { id: s.queued! }),
   },
   revoke: {
     label: 'One guardian revokes the stolen minter key',
@@ -150,7 +155,7 @@ export const ACTS = {
   queueAgain: {
     label: 'Fund B: queue again with the revoked key',
     expected: 'refused',
-    run: (s) => s.ceiling.call(s.keys.minter, 'request_mint', mintArgs(s, HAUL)),
+    run: queueHaul,
   },
 } satisfies Record<string, Act>;
 

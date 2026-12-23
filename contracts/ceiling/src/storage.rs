@@ -1,7 +1,7 @@
 //! Every entry is instance or persistent, never temporary. An archived
 //! persistent entry must be restored before it can be read, so letting state
 //! expire can never look like an empty meter.
-use crate::types::{Ballot, Error, MeterState, Minter, Operation, Pause, Timing};
+use crate::types::{Ballot, Error, MeterState, Minter, Operation, Pause, Queue, Timing};
 use ceiling_core::{Meter, MeterError, SLOTS};
 use soroban_sdk::{contracttype, Address, Env, IntoVal, TryFromVal, Val, Vec};
 
@@ -24,14 +24,16 @@ pub enum Key {
     Window,
     Timing,
     Pauses,
-    NextId,
+    /// How many lanes there are.
+    Lanes,
     // Persistent.
     MintMeter,
     ClawbackMeter,
     Minter(Address),
+    /// The lane an address queues in. Given out with its first role.
+    Lane(Address),
+    Queue(u32),
     Operation(u32),
-    /// Ids an address has queued.
-    Open(Address),
     /// When a guardian may pause again.
     NextPause(Address),
     Ballot(Address),
@@ -95,11 +97,57 @@ pub fn bump_epoch(env: &Env, key: &Key) {
 pub fn minter(env: &Env, address: &Address) -> Option<Minter> {
     read(env, &Key::Minter(address.clone()))
 }
+/// Leaving the queue is what ends an operation. Its own entry may stay behind.
 pub fn operation(env: &Env, id: u32) -> Option<Operation> {
-    read(env, &Key::Operation(id))
+    read(env, &Key::Operation(id)).filter(|_| lane_queue(env, id / LANE).open.contains(id))
 }
-pub fn open(env: &Env, proposer: &Address) -> Vec<u32> {
-    read(env, &Key::Open(proposer.clone())).unwrap_or(Vec::new(env))
+
+// ---- Lanes -----------------------------------------------------------------
+//
+// A transaction names the entries it will touch before it is sent, and fails if
+// it needs another one by the time it runs. So no call may touch entries that
+// depend on what somebody else does in between. With one counter for everybody,
+// a thief could keep the guardians and the owner from acting by queueing at the
+// right moments.
+//
+// Every address that can queue therefore has a lane with its own numbers, and
+// ending a role empties the lane in one write.
+
+/// Numbers in one lane. Operation 2,000,005 is the sixth of lane 2.
+pub const LANE: u32 = 1_000_000;
+
+pub fn lanes(env: &Env) -> u32 {
+    instance(env, &Key::Lanes).unwrap_or(0)
+}
+
+/// Must be called whenever an address gets a role that can queue.
+pub fn give_lane(env: &Env, address: &Address) -> Result<(), Error> {
+    let key = Key::Lane(address.clone());
+    if read::<u32>(env, &key).is_none() {
+        let lane = lanes(env);
+        if lane >= u32::MAX / LANE {
+            return Err(Error::TooManyOpen);
+        }
+        write(env, &key, &lane);
+        write(env, &Key::Queue(lane), &lane_queue(env, lane));
+        set_instance(env, &Key::Lanes, &(lane + 1));
+    }
+    Ok(())
+}
+
+pub fn lane(env: &Env, address: &Address) -> u32 {
+    let key = Key::Lane(address.clone());
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, EXTEND_BELOW, EXTEND_TO);
+    read(env, &key).unwrap()
+}
+
+pub fn lane_queue(env: &Env, lane: u32) -> Queue {
+    read(env, &Key::Queue(lane)).unwrap_or(Queue {
+        next: 0,
+        open: Vec::new(env),
+    })
 }
 pub fn ballot(env: &Env, candidate: &Address) -> Option<Ballot> {
     read(env, &Key::Ballot(candidate.clone()))

@@ -15,6 +15,8 @@ struct Pair {
     w: World,
     model: model::State,
     people: std::vec::Vec<Address>,
+    /// The contract's number of each operation, by the model's.
+    ids: std::vec::Vec<u32>,
 }
 
 /// The error code, or zero when the asset contract refused.
@@ -51,7 +53,29 @@ impl Pair {
         let limits = (LIMIT as i64, 100);
         let minters = [(4, 600), (5, 600)];
         let model = model::State::new(START, DAY, timing, 0, &[1, 2, 3], 6, limits, &minters);
-        Pair { w, model, people }
+        Pair {
+            w,
+            model,
+            people,
+            ids: vec![],
+        }
+    }
+
+    /// The contract's number for the model's. The two count differently.
+    fn id(&self, id: &u32) -> u32 {
+        self.ids.get(*id as usize).copied().unwrap_or(u32::MAX)
+    }
+
+    /// Makes the call on both and remembers how each numbered the result.
+    fn both(&mut self, call: &model::Call) -> (Heard<model::Answer>, Heard<model::Answer>) {
+        let mut real = self.real(call);
+        let expected = self.model.call(call).map_err(|refusal| refusal as u32);
+        if let Ok(model::Answer::Queued(id)) = &mut real {
+            assert!(!self.ids.contains(id), "number {id} was used twice");
+            self.ids.push(*id);
+            *id = self.ids.len() as u32 - 1;
+        }
+        (real, expected)
     }
 
     fn who(&self, n: u8) -> &Address {
@@ -92,8 +116,8 @@ impl Pair {
                 heard(c.try_request_clawback(who(by), to, &(*n).into())).map(Queued)
             }
             M::Configure(change) => heard(c.try_configure(&self.change(change))).map(queued),
-            M::Execute(id) => heard(c.try_execute(id)).map(|()| Done),
-            M::Veto(by, id) => heard(c.try_veto(who(by), id)).map(Cancelled),
+            M::Execute(id) => heard(c.try_execute(&self.id(id))).map(|()| Done),
+            M::Veto(by, id) => heard(c.try_veto(who(by), &self.id(id))).map(Cancelled),
             M::Pause(by) => heard(c.try_pause(who(by))).map(|_| Done),
             M::Unpause(by) => heard(c.try_unpause(who(by))).map(|()| Done),
             M::RevokeMinter(by, m) => heard(c.try_revoke_minter(who(by), who(m))).map(|()| Done),
@@ -123,7 +147,7 @@ impl Pair {
         );
         assert_eq!(real.timing.delay, model.timing.delay);
         assert_eq!(real.paused_until, model.paused_until());
-        assert_eq!(real.next_id, model.next_id);
+        assert_eq!(self.ids.len() as u32, model.next_id);
         assert_eq!(self.w.balance(), i128::from(model.held));
         for n in 0..PEOPLE {
             let room = self.w.c.minter_room(self.who(n)).map(|r| r.available);
@@ -133,7 +157,7 @@ impl Pair {
             assert_eq!(room, expected.map(i128::from), "room of {n}");
         }
         for id in 0..model.next_id {
-            let real = self.w.c.operation(&id);
+            let real = self.w.c.operation(&self.id(&id));
             let expected = model.operations.get(&id);
             assert_eq!(real.is_some(), expected.is_some(), "operation {id}");
             if let (Some(real), Some(expected)) = (real, expected) {
@@ -218,8 +242,7 @@ proptest! {
             pair.w.wait(gap);
             pair.model.now += gap;
             let call = recent(call, pair.model.next_id);
-            let real = pair.real(&call);
-            let expected = pair.model.call(&call).map_err(|refusal| refusal as u32);
+            let (real, expected) = pair.both(&call);
             prop_assert_eq!(real, expected, "{:?}", call);
             pair.assert_same_state();
         }

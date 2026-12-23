@@ -106,6 +106,15 @@ pub struct Operation {
     pub guardian_epoch: u32,
 }
 
+/// What one address has queued.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Queue {
+    /// How many it has ever queued.
+    pub next: u32,
+    pub open: Vec<u32>,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MeterState {
@@ -163,5 +172,6 @@ pub struct Status {
     pub clawback: Room,
     pub timing: Timing,
     pub paused_until: u64,
-    pub next_id: u32,
+    /// How many addresses have ever been able to queue. See `open`.
+    pub lanes: u32,
 }

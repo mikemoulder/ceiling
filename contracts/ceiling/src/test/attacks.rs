@@ -67,7 +67,52 @@ fn a_flood_from_one_key_does_not_block_the_others() {
     w.propose(Change::MintLimit(2_000));
     // One call clears the whole flood.
     w.c.revoke_minter(&w.g[0], &w.m);
-    assert!(w.c.open(&w.m).is_empty());
+    assert_eq!(w.open_by(&w.m), 0);
+}
+
+/// A transaction fails if it needs a ledger entry it did not name in advance.
+/// So if what a call touches grew with what others have queued, a thief could
+/// queue at the right moment and make the call fail.
+#[test]
+fn a_thief_cannot_change_what_the_defenders_calls_touch() {
+    let entries = |flood: u32, call: fn(&World)| {
+        let w = World::new();
+        for _ in 0..flood {
+            w.c.request_mint(&w.m, &w.holder, &9_999);
+            w.c.request_clawback(&w.officer, &w.holder, &9_999);
+        }
+        call(&w);
+        let used = w.env.cost_estimate().resources();
+        (
+            used.write_entries,
+            used.memory_read_entries + used.disk_read_entries,
+        )
+    };
+    let calls: [fn(&World); 5] = [
+        |w| w.c.revoke_minter(&w.g[0], &w.m),
+        |w| w.c.revoke_compliance(&w.g[0]),
+        |w| assert!(w.c.configure(&Change::RemoveMinter(w.m.clone())).is_none()),
+        |w| assert!(w.c.configure(&Change::MintLimit(2_000)).is_some()),
+        |w| assert!(w.c.vote_recovery(&w.g[0], &w.addr()).is_none()),
+    ];
+    for (i, call) in calls.into_iter().enumerate() {
+        assert_eq!(entries(0, call), entries(1, call), "call {i}");
+        assert_eq!(entries(0, call), entries(MAX_OPEN, call), "call {i}");
+    }
+}
+
+#[test]
+fn numbers_do_not_depend_on_what_others_queue() {
+    let (quiet, busy) = (World::new(), World::new());
+    for _ in 0..3 {
+        busy.c.request_mint(&busy.m, &busy.holder, &9_999);
+    }
+    let next = |w: &World| w.c.configure(&Change::MintLimit(2_000)).unwrap();
+    assert_eq!(next(&quiet), next(&busy));
+    // A number is never used twice, even after its operation is gone.
+    let first = next(&quiet);
+    quiet.c.veto(&quiet.g[0], &first);
+    assert_ne!(next(&quiet), first);
 }
 
 #[test]
@@ -78,7 +123,7 @@ fn expired_operations_free_their_places() {
     }
     w.wait(5 * DAY + 1);
     w.c.request_mint(&w.m, &w.holder, &9_999);
-    assert_eq!(w.c.open(&w.m).len(), 1);
+    assert_eq!(w.open_by(&w.m), 1);
 }
 
 #[test]

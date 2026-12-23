@@ -64,7 +64,6 @@ proptest! {
                 }
             }
             let supply = w.token.balance(&evil[0]);
-            let next = w.c.status().next_id;
             let pick = &evil[n as usize % 3];
             let big = i128::from(n) + 1;
             match what {
@@ -94,9 +93,14 @@ proptest! {
                 9 if stolen.guardian => { let _ = w.c.try_vote_recovery(&w.g[0], pick); }
                 // New roles and anyone at all.
                 10 => { let _ = w.c.try_mint(pick, &evil[0], &big); let _ = w.sac.try_mint(&evil[0], &0); }
-                _ => { let _ = w.c.try_execute(&(n % (next + 1))); }
+                _ => {
+                    let id = seen.get(n as usize % seen.len().max(1)).map_or(n, |s| s.0);
+                    let _ = w.c.try_execute(&id);
+                }
             }
-            for id in next..w.c.status().next_id { seen.push((id, w.now())); }
+            for id in w.open() {
+                if seen.iter().all(|s| s.0 != id) { seen.push((id, w.now())); }
+            }
             let got = w.token.balance(&evil[0]) - supply;
             if got > 0 { log.push((w.now(), got)); }
 

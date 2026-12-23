@@ -39,7 +39,8 @@ export interface Status {
   clawback: Room;
   timing: Timing;
   paused_until: bigint;
-  next_id: number;
+  /** How many addresses have ever been able to queue. */
+  lanes: number;
 }
 
 export interface Operation {
@@ -66,6 +67,14 @@ const ASSET_ERRORS: Record<number, string> = {
 const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
 const PARALLEL_READS = 10;
+
+async function inBatches<T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
+  const done: R[] = [];
+  for (let i = 0; i < items.length; i += PARALLEL_READS) {
+    done.push(...(await Promise.all(items.slice(i, i + PARALLEL_READS).map(work))));
+  }
+  return done;
+}
 
 /** One compiled build of the contract. Works in Node and in a browser. */
 export class CeilingBuild {
@@ -129,9 +138,14 @@ export class Ceiling {
   }
 
   /** `from` must hold the role the call needs. */
-  async call(from: Sender, method: string, args: Record<string, unknown>): Promise<Outcome> {
+  async call(
+    from: Sender,
+    method: string,
+    args: Record<string, unknown>,
+    beforeSending?: () => Promise<unknown>,
+  ): Promise<Outcome> {
     const values = this.build.spec.funcArgsToScVals(method, args);
-    return this.build.explain(await sendContract(from, new Contract(this.id).call(method, ...values)));
+    return this.build.explain(await sendContract(from, new Contract(this.id).call(method, ...values), beforeSending));
   }
 
   /** Puts a refused call on the ledger. `allowed` are arguments that would pass. */
@@ -150,16 +164,14 @@ export class Ceiling {
     return found ? { ...found, action: readAction(found.action) } : null;
   }
 
-  /** Everything queued that has not been executed, cancelled or dropped. */
+  /** Everything queued that has not been executed or cancelled. Some may have expired. */
   async pending(): Promise<Map<number, Operation>> {
-    const { next_id: next } = await this.status();
-    const found = new Map<number, Operation>();
-    for (let start = 0; start < next; start += PARALLEL_READS) {
-      const ids = Array.from({ length: Math.min(PARALLEL_READS, next - start) }, (_, i) => start + i);
-      const operations = await Promise.all(ids.map((id) => this.operation(id)));
-      operations.forEach((operation, i) => operation && found.set(ids[i]!, operation));
-    }
-    return found;
+    const u32 = (value: number) => nativeToScVal(value, { type: 'u32' });
+    const lanes = Array.from({ length: (await this.status()).lanes }, (_, lane) => lane);
+    const open = await inBatches(lanes, async (lane) => (await read(this.id, 'open', [u32(lane)])) as number[]);
+    const operations = await inBatches(open.flat(), async (id) => [id, await this.operation(id)] as const);
+    // One can be cancelled between the two reads.
+    return new Map(operations.filter((entry): entry is [number, Operation] => entry[1] !== null));
   }
 
   /** What a minter can still mint now, or null if it is not a minter. */

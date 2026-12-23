@@ -50,8 +50,8 @@ function fake(operations: Operation[]) {
   };
   const ceiling = {
     status: async () =>
-      ({ next_id: operations.length, in_control: world.inControl, timing: { min_delay: 200n } }) as Status,
-    operation: async (id: number) => world.operations.get(id) ?? null,
+      ({ in_control: world.inControl, timing: { min_delay: 200n } }) as Status,
+    pending: async () => new Map(world.operations),
     call: async (_: Keypair, method: string, args: Record<string, unknown>): Promise<Outcome> => {
       world.calls.push([method, args.id]);
       if (world.fail-- > 0) throw new Error('timeout');

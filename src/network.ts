@@ -139,8 +139,12 @@ async function submit(tx: ReturnType<ReturnType<typeof build>['build']>, signers
   return { ok: false, hash: sent.hash, reason: contractError(done) ?? done.status };
 }
 
-/** Simulates, then sends if the simulation passed. */
-export async function sendContract(from: Sender, operation: xdr.Operation): Promise<Outcome> {
+/** Simulates, then sends if the simulation passed. `beforeSending` lets a test act in between. */
+export async function sendContract(
+  from: Sender,
+  operation: xdr.Operation,
+  beforeSending?: () => Promise<unknown>,
+): Promise<Outcome> {
   const tx = build(await soroban.getAccount(addressOf(from)), [operation]).build();
   const simulated = await soroban.simulateTransaction(tx);
   if (rpc.Api.isSimulationError(simulated)) return { ok: false, reason: simulated.error };
@@ -153,6 +157,7 @@ export async function sendContract(from: Sender, operation: xdr.Operation): Prom
     });
     return { ok: false, reason: `needs another signature: ${who.join(', ')}` };
   }
+  await beforeSending?.();
   return submit(rpc.assembleTransaction(tx, simulated).build(), signersOf(from));
 }
 

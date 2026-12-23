@@ -69,7 +69,7 @@ export interface WatchOptions {
   now: () => Promise<bigint>;
 }
 
-type Watched = Pick<Ceiling, 'status' | 'operation'> & {
+type Watched = Pick<Ceiling, 'status' | 'pending'> & {
   call(key: Keypair, method: string, args: Record<string, unknown>): Promise<Outcome>;
 };
 
@@ -77,8 +77,7 @@ export class Watcher {
   readonly #ceiling: Watched;
   readonly #options: WatchOptions;
   /** Open operations, and what was last said about each. */
-  readonly #open = new Map<number, Decision | undefined>();
-  #next = 0;
+  readonly #open = new Map<number, Decision>();
   #inControl = true;
 
   constructor(ceiling: Watched, options: WatchOptions) {
@@ -89,7 +88,12 @@ export class Watcher {
   /** Looks once. A failed objection is tried again next time. */
   async round(): Promise<void> {
     const { approvals, guardian, report, now } = this.#options;
-    const [status, approved, time] = await Promise.all([this.#ceiling.status(), approvals(), now()]);
+    const [status, pending, approved, time] = await Promise.all([
+      this.#ceiling.status(),
+      this.#ceiling.pending(),
+      approvals(),
+      now(),
+    ]);
     const margin = this.#options.margin ?? status.timing.min_delay / 2n;
 
     if (this.#inControl && !status.in_control) {
@@ -97,14 +101,14 @@ export class Watcher {
     }
     this.#inControl = status.in_control;
 
-    for (; this.#next < status.next_id; this.#next++) this.#open.set(this.#next, undefined);
-    for (const [id, last] of this.#open) {
-      const operation = await this.#ceiling.operation(id);
-      if (!operation || time > operation.expires_at) {
-        this.#open.delete(id);
-        if (last) await report({ level: 'info', text: `${id} is closed` });
-        continue;
-      }
+    const live = new Map([...pending].filter(([, operation]) => time <= operation.expires_at));
+    for (const id of this.#open.keys()) {
+      if (live.has(id)) continue;
+      this.#open.delete(id);
+      await report({ level: 'info', text: `${id} is closed` });
+    }
+    for (const [id, operation] of live) {
+      const last = this.#open.get(id);
       const line = approvalLine(id, operation);
       const decision = decide(id, operation, approved, time, margin, guardian?.publicKey());
       if (decision === 'object' && guardian) {

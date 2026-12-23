@@ -36,6 +36,17 @@ pub fn waits() -> Timing {
 }
 
 impl World {
+    /// Everything queued, by anyone.
+    pub fn open(&self) -> std::vec::Vec<u32> {
+        let lanes = 0..self.c.status().lanes;
+        lanes.flat_map(|lane| self.c.open(&lane)).collect()
+    }
+
+    pub fn open_by(&self, proposer: &Address) -> usize {
+        let by = |id: &u32| self.c.operation(id).unwrap().proposer == *proposer;
+        self.open().iter().filter(|id| by(id)).count()
+    }
+
     /// Every role held by a different key, admin role handed over.
     pub fn new() -> Self {
         Self::with_window(DAY)
