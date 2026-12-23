@@ -1,0 +1,20 @@
+[package]
+name = "ceiling"
+description = "Caps what a stolen key can mint on a live Stellar asset."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk.workspace = true
+ceiling-core.workspace = true
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+proptest.workspace = true

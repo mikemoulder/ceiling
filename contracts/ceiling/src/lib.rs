@@ -1,0 +1,712 @@
+//! Ceiling holds the admin role of a Stellar asset and bounds what any stolen
+//! key can do with it.
+//!
+//! Three rules carry the design:
+//!
+//! 1. **Tightening is instant, loosening waits.** Lowering a limit or removing
+//!    a role applies at once. Raising a limit, adding a role or shortening the
+//!    delay is queued, and guardians can cancel it while it waits.
+//! 2. **Small mints are bounded by a strict sliding window, large mints by
+//!    time.** A queued mint is not counted against the window because every
+//!    guardian has had the whole delay to refuse it.
+//! 3. **No single key can lock the system.** A guardian cannot block its own
+//!    removal, a pause ends by itself, and guardians can replace a lost owner.
+//!
+//! There is no upgrade function. Leaving Ceiling is `Change::HandOver`, which
+//! waits like any other loosening.
+#![no_std]
+
+#[cfg(test)]
+extern crate std;
+
+mod events;
+mod storage;
+#[cfg(test)]
+mod test;
+mod types;
+
+pub use types::*;
+
+use ceiling_core::Meter;
+use events::*;
+use soroban_sdk::{
+    contract, contractimpl, token::StellarAssetClient, Address, Env, Executable, Vec,
+};
+use storage::*;
+
+/// One guardian can always be outvoted and removed only from three upwards.
+pub const MIN_GUARDIANS: u32 = 3;
+pub const MAX_GUARDIANS: u32 = 9;
+/// Per proposer, so a flood from one stolen key cannot crowd out the others.
+pub const MAX_OPEN: u32 = 8;
+pub const MAX_WAIT: u64 = 60 * 86_400;
+
+#[contract]
+pub struct Ceiling;
+
+#[contractimpl]
+impl Ceiling {
+    pub fn __constructor(
+        env: Env,
+        setup: Setup,
+        minters: Vec<(Address, Limit)>,
+    ) -> Result<(), Error> {
+        // Only the network's own asset contract is accepted, so `token` can
+        // never be code that calls back or lies about its admin.
+        if setup.token.executable() != Some(Executable::StellarAsset) {
+            return Err(Error::NotAnAsset);
+        }
+        let t = &setup.timing;
+        if t.min_delay == 0
+            || t.delay < t.min_delay
+            || t.recovery < 2 * t.min_delay
+            || t.recovery < t.delay
+            || t.recovery > MAX_WAIT
+            || t.pause == 0
+            // One guardian can pause half the time. This leaves every matured
+            // operation at least one full pause length of open time.
+            || t.grace < 2 * t.pause
+            || t.grace > MAX_WAIT
+        {
+            return Err(Error::BadConfig);
+        }
+        set_instance(&env, &Key::Token, &setup.token);
+        set_instance(&env, &Key::Timing, t);
+        set_instance(&env, &Key::Owner, &setup.owner);
+        set_instance(&env, &Key::Guardians, &Vec::<Address>::new(&env));
+        for guardian in setup.guardians.iter() {
+            add_guardian(&env, &guardian)?;
+        }
+        if guardians(&env).len() < MIN_GUARDIANS {
+            return Err(Error::TooFewGuardians);
+        }
+        if let Some(officer) = setup.compliance {
+            require_no_role(&env, &officer)?;
+            set_instance(&env, &Key::Compliance, &officer);
+        }
+        let now = env.ledger().timestamp();
+        let mint = Meter::new(now, setup.mint.amount, setup.mint.window)?;
+        let clawback = Meter::new(now, setup.clawback.amount, setup.clawback.window)?;
+        set_meter(&env, &Key::MintMeter, &mint);
+        set_meter(&env, &Key::ClawbackMeter, &clawback);
+        for (address, limit) in minters.iter() {
+            set_minter(&env, &address, &limit)?;
+        }
+        touch(&env);
+        Ok(())
+    }
+
+    // ---- Minting -----------------------------------------------------------
+
+    /// Mints now, inside both the minter's own limit and the asset-wide limit.
+    pub fn mint(env: Env, minter: Address, to: Address, amount: i128) -> Result<(), Error> {
+        minter.require_auth();
+        require_not_paused(&env)?;
+        let mut role = active_minter(&env, &minter)?;
+        let now = env.ledger().timestamp();
+
+        let mut own = load_meter(&role.meter);
+        own.charge(now, amount)?;
+        role.meter = save_meter(&env, &own);
+        write(&env, &Key::Minter(minter.clone()), &role);
+        charge(&env, &Key::MintMeter, amount)?;
+
+        asset(&env).mint(&to, &amount);
+        Minted { minter, to, amount }.publish(&env);
+        touch(&env);
+        Ok(())
+    }
+
+    /// Queues a mint of any size.
+    pub fn request_mint(
+        env: Env,
+        minter: Address,
+        to: Address,
+        amount: i128,
+    ) -> Result<u32, Error> {
+        minter.require_auth();
+        require_positive(amount)?;
+        let epoch = active_minter(&env, &minter)?.epoch;
+        queue(
+            &env,
+            minter,
+            Action::Mint(epoch, to, amount),
+            timing(&env).delay,
+        )
+    }
+
+    // ---- Freeze and clawback -----------------------------------------------
+
+    /// Freezes or unfreezes a holder.
+    pub fn set_authorized(
+        env: Env,
+        officer: Address,
+        holder: Address,
+        authorized: bool,
+    ) -> Result<(), Error> {
+        require_compliance(&env, &officer)?;
+        asset(&env).set_authorized(&holder, &authorized);
+        touch(&env);
+        Ok(())
+    }
+
+    /// Burns a holder's tokens now, inside the clawback limit.
+    pub fn clawback(env: Env, officer: Address, from: Address, amount: i128) -> Result<(), Error> {
+        require_compliance(&env, &officer)?;
+        require_not_paused(&env)?;
+        charge(&env, &Key::ClawbackMeter, amount)?;
+        asset(&env).clawback(&from, &amount);
+        ClawedBack {
+            officer,
+            from,
+            amount,
+        }
+        .publish(&env);
+        touch(&env);
+        Ok(())
+    }
+
+    /// Queues a clawback of any size.
+    pub fn request_clawback(
+        env: Env,
+        officer: Address,
+        from: Address,
+        amount: i128,
+    ) -> Result<u32, Error> {
+        require_compliance(&env, &officer)?;
+        require_positive(amount)?;
+        let epoch = epoch(&env, &Key::ComplianceEpoch);
+        queue(
+            &env,
+            officer,
+            Action::Clawback(epoch, from, amount),
+            timing(&env).delay,
+        )
+    }
+
+    // ---- Settings ----------------------------------------------------------
+
+    /// Applies a tightening change at once and returns `None`, or queues a
+    /// loosening one and returns its id.
+    pub fn configure(env: Env, change: Change) -> Result<Option<u32>, Error> {
+        let owner = owner(&env);
+        owner.require_auth();
+        if is_tightening(&env, &change)? {
+            apply(&env, change)?;
+            touch(&env);
+            return Ok(None);
+        }
+        let epoch = epoch(&env, &Key::OwnerEpoch);
+        let delay = timing(&env).delay;
+        queue(&env, owner, Action::Change(epoch, change), delay).map(Some)
+    }
+
+    /// Carries out a matured operation. Anyone may call it.
+    pub fn execute(env: Env, id: u32) -> Result<(), Error> {
+        let op = operation(&env, id).ok_or(Error::UnknownOperation)?;
+        let now = env.ledger().timestamp();
+        if now < op.ready_at {
+            return Err(Error::TooEarly);
+        }
+        if now > op.expires_at {
+            return Err(Error::Expired);
+        }
+        // A pause must not protect the guardian that called it, so changes to
+        // the guardians and owner recovery go through.
+        if !matches!(
+            op.action,
+            Action::Recover(_)
+                | Action::Change(_, Change::AddGuardian(_) | Change::RemoveGuardian(_))
+        ) {
+            require_not_paused(&env)?;
+        }
+        close(&env, id, &op.proposer);
+        match op.action {
+            Action::Mint(epoch, to, amount) => {
+                let role = minter(&env, &op.proposer).ok_or(Error::Void)?;
+                if !role.active || role.epoch != epoch {
+                    return Err(Error::Void);
+                }
+                asset(&env).mint(&to, &amount);
+                Minted {
+                    minter: op.proposer,
+                    to,
+                    amount,
+                }
+                .publish(&env);
+            }
+            Action::Clawback(at, from, amount) => {
+                if compliance(&env) != Some(op.proposer.clone())
+                    || epoch(&env, &Key::ComplianceEpoch) != at
+                {
+                    return Err(Error::Void);
+                }
+                asset(&env).clawback(&from, &amount);
+                ClawedBack {
+                    officer: op.proposer,
+                    from,
+                    amount,
+                }
+                .publish(&env);
+            }
+            Action::Change(at, change) => {
+                if epoch(&env, &Key::OwnerEpoch) != at {
+                    return Err(Error::Void);
+                }
+                apply(&env, change)?;
+            }
+            Action::Recover(new_owner) => {
+                set_owner(&env, &new_owner)?;
+                Recovered { owner: new_owner }.publish(&env);
+            }
+        }
+        Executed { id }.publish(&env);
+        touch(&env);
+        Ok(())
+    }
+
+    // ---- Guardians ---------------------------------------------------------
+
+    /// Objects to a queued operation. Returns true if that cancelled it.
+    ///
+    /// One objection is enough, except where that would let one guardian hold
+    /// on to power: changes to the guardians themselves and owner recovery
+    /// need half of the guardians who may vote.
+    pub fn veto(env: Env, guardian: Address, id: u32) -> Result<bool, Error> {
+        require_guardian(&env, &guardian)?;
+        let mut op = operation(&env, id).ok_or(Error::UnknownOperation)?;
+        if op.vetoes.contains(&guardian) {
+            return Err(Error::AlreadyVoted);
+        }
+        op.vetoes.push_back(guardian.clone());
+
+        let all = guardians(&env);
+        let standing = op.vetoes.iter().filter(|v| all.contains(v)).count() as u32;
+        let needed = match &op.action {
+            Action::Change(_, Change::RemoveGuardian(target)) => {
+                if *target == guardian {
+                    return Err(Error::OwnRemoval);
+                }
+                (all.len() - 1).div_ceil(2)
+            }
+            Action::Change(_, Change::AddGuardian(_)) | Action::Recover(_) => all.len().div_ceil(2),
+            _ => 1,
+        };
+        let cancelled = standing >= needed;
+        if cancelled {
+            close(&env, id, &op.proposer);
+        } else {
+            write(&env, &Key::Operation(id), &op);
+        }
+        Vetoed {
+            id,
+            guardian,
+            cancelled,
+        }
+        .publish(&env);
+        touch(&env);
+        Ok(cancelled)
+    }
+
+    /// Stops minting, clawback and loosening for a fixed time.
+    pub fn pause(env: Env, guardian: Address) -> Result<u64, Error> {
+        require_guardian(&env, &guardian)?;
+        let now = env.ledger().timestamp();
+        let next = Key::NextPause(guardian.clone());
+        if now < read(&env, &next).unwrap_or(0) {
+            return Err(Error::PauseCooldown);
+        }
+        let length = timing(&env).pause;
+        let until = now + length;
+        write(&env, &next, &(until + length));
+        let mut running = pauses(&env);
+        running.push_back(Pause {
+            by: guardian.clone(),
+            until,
+        });
+        set_instance(&env, &Key::Pauses, &running);
+        PauseSet { guardian, until }.publish(&env);
+        touch(&env);
+        Ok(until)
+    }
+
+    /// Ends the caller's own pause early. Pauses by other guardians keep
+    /// running, so a stolen guardian key cannot undo an honest one.
+    pub fn unpause(env: Env, guardian: Address) -> Result<(), Error> {
+        require_guardian(&env, &guardian)?;
+        let mut running = pauses(&env);
+        let at = running
+            .iter()
+            .position(|p| p.by == guardian)
+            .ok_or(Error::NotYourPause)?;
+        running.remove(at as u32);
+        set_instance(&env, &Key::Pauses, &running);
+        PauseSet {
+            guardian,
+            until: env.ledger().timestamp(),
+        }
+        .publish(&env);
+        touch(&env);
+        Ok(())
+    }
+
+    /// Takes the role from a minter and voids everything it has queued.
+    pub fn revoke_minter(env: Env, guardian: Address, minter: Address) -> Result<(), Error> {
+        require_guardian(&env, &guardian)?;
+        remove_minter(&env, &minter)?;
+        Revoked {
+            guardian,
+            operator: minter,
+        }
+        .publish(&env);
+        touch(&env);
+        Ok(())
+    }
+
+    /// Takes the freeze and clawback role away and voids what it has queued.
+    pub fn revoke_compliance(env: Env, guardian: Address) -> Result<(), Error> {
+        require_guardian(&env, &guardian)?;
+        let operator = remove_compliance(&env)?;
+        Revoked { guardian, operator }.publish(&env);
+        touch(&env);
+        Ok(())
+    }
+
+    /// Votes to replace the owner. A strict majority queues the change.
+    pub fn vote_recovery(
+        env: Env,
+        guardian: Address,
+        new_owner: Address,
+    ) -> Result<Option<u32>, Error> {
+        require_guardian(&env, &guardian)?;
+        require_no_role(&env, &new_owner)?;
+        let now = env.ledger().timestamp();
+        let key = Key::Ballot(new_owner.clone());
+        let mut ballot = ballot(&env, &new_owner)
+            .filter(|b| now <= b.closes_at)
+            .unwrap_or(Ballot {
+                closes_at: now + timing(&env).grace,
+                votes: Vec::new(&env),
+            });
+        if ballot.votes.contains(&guardian) {
+            return Err(Error::AlreadyVoted);
+        }
+        ballot.votes.push_back(guardian);
+        let all = guardians(&env);
+        let standing = ballot.votes.iter().filter(|v| all.contains(v)).count() as u32;
+        if standing * 2 <= all.len() {
+            write(&env, &key, &ballot);
+            touch(&env);
+            return Ok(None);
+        }
+        remove(&env, &key);
+        let wait = timing(&env).recovery;
+        let proposer = env.current_contract_address();
+        queue(&env, proposer, Action::Recover(new_owner), wait).map(Some)
+    }
+
+    // ---- Views -------------------------------------------------------------
+
+    pub fn status(env: Env) -> Status {
+        Status {
+            token: token(&env),
+            in_control: asset(&env).admin() == env.current_contract_address(),
+            owner: owner(&env),
+            guardians: guardians(&env),
+            compliance: compliance(&env),
+            mint: room(&env, &meter(&env, &Key::MintMeter)),
+            clawback: room(&env, &meter(&env, &Key::ClawbackMeter)),
+            timing: timing(&env),
+            paused_until: paused_until(&env),
+            next_id: instance(&env, &Key::NextId).unwrap_or(0),
+        }
+    }
+
+    /// The minter's own room, or `None` if it does not hold the role.
+    pub fn minter_room(env: Env, minter: Address) -> Option<Room> {
+        let role = storage::minter(&env, &minter).filter(|m| m.active)?;
+        Some(room(&env, &load_meter(&role.meter)))
+    }
+
+    /// When `amount` would fit both limits if nothing else is minted first.
+    pub fn mintable_at(env: Env, minter: Address, amount: i128) -> Option<u64> {
+        let role = storage::minter(&env, &minter).filter(|m| m.active)?;
+        let now = env.ledger().timestamp();
+        let own = load_meter(&role.meter).fits_at(now, amount)?;
+        let shared = meter(&env, &Key::MintMeter).fits_at(now, amount)?;
+        Some(own.max(shared))
+    }
+
+    pub fn operation(env: Env, id: u32) -> Option<Operation> {
+        storage::operation(&env, id)
+    }
+
+    /// Ids an address has queued. Some may have expired or been voided.
+    pub fn open(env: Env, proposer: Address) -> Vec<u32> {
+        storage::open(&env, &proposer)
+    }
+}
+
+// ---- Checks ----------------------------------------------------------------
+
+fn asset(env: &Env) -> StellarAssetClient<'_> {
+    StellarAssetClient::new(env, &token(env))
+}
+
+fn require_positive(amount: i128) -> Result<(), Error> {
+    if amount > 0 {
+        Ok(())
+    } else {
+        Err(Error::BadAmount)
+    }
+}
+
+fn require_not_paused(env: &Env) -> Result<(), Error> {
+    if env.ledger().timestamp() < paused_until(env) {
+        return Err(Error::Paused);
+    }
+    Ok(())
+}
+
+fn require_guardian(env: &Env, address: &Address) -> Result<(), Error> {
+    address.require_auth();
+    if guardians(env).contains(address) {
+        Ok(())
+    } else {
+        Err(Error::NotGuardian)
+    }
+}
+
+fn require_compliance(env: &Env, address: &Address) -> Result<(), Error> {
+    address.require_auth();
+    if compliance(env).as_ref() == Some(address) {
+        Ok(())
+    } else {
+        Err(Error::NotCompliance)
+    }
+}
+
+fn active_minter(env: &Env, address: &Address) -> Result<Minter, Error> {
+    minter(env, address)
+        .filter(|m| m.active)
+        .ok_or(Error::NotMinter)
+}
+
+/// Roles only limit each other while different keys hold them.
+fn require_no_role(env: &Env, address: &Address) -> Result<(), Error> {
+    if *address == owner(env)
+        || compliance(env).as_ref() == Some(address)
+        || guardians(env).contains(address)
+        || active_minter(env, address).is_ok()
+        || *address == env.current_contract_address()
+    {
+        return Err(Error::RoleConflict);
+    }
+    Ok(())
+}
+
+fn room(env: &Env, meter: &Meter) -> Room {
+    let now = env.ledger().timestamp();
+    Room {
+        limit: meter.limit,
+        window: meter.secs,
+        used: meter.used(now),
+        available: meter.available(now),
+    }
+}
+
+fn charge(env: &Env, key: &Key, amount: i128) -> Result<(), Error> {
+    let mut shared = meter(env, key);
+    shared.charge(env.ledger().timestamp(), amount)?;
+    set_meter(env, key, &shared);
+    Ok(())
+}
+
+// ---- Queue -----------------------------------------------------------------
+
+fn queue(env: &Env, proposer: Address, action: Action, wait: u64) -> Result<u32, Error> {
+    let now = env.ledger().timestamp();
+    let mut ids = Vec::new(env);
+    for id in open(env, &proposer).iter() {
+        match operation(env, id) {
+            Some(op) if now <= op.expires_at => ids.push_back(id),
+            _ => remove(env, &Key::Operation(id)),
+        }
+    }
+    if ids.len() >= MAX_OPEN {
+        return Err(Error::TooManyOpen);
+    }
+    let id: u32 = instance(env, &Key::NextId).unwrap_or(0);
+    let ready_at = now + wait;
+    let op = Operation {
+        proposer: proposer.clone(),
+        action: action.clone(),
+        ready_at,
+        expires_at: ready_at + timing(env).grace,
+        vetoes: Vec::new(env),
+    };
+    ids.push_back(id);
+    write(env, &Key::Operation(id), &op);
+    write(env, &Key::Open(proposer.clone()), &ids);
+    set_instance(env, &Key::NextId, &(id + 1));
+    Queued {
+        id,
+        proposer,
+        action,
+        ready_at,
+    }
+    .publish(env);
+    touch(env);
+    Ok(id)
+}
+
+fn close(env: &Env, id: u32, proposer: &Address) {
+    remove(env, &Key::Operation(id));
+    let mut ids = open(env, proposer);
+    if let Some(at) = ids.first_index_of(id) {
+        ids.remove(at);
+        write(env, &Key::Open(proposer.clone()), &ids);
+    }
+}
+
+/// Deletes everything an address has queued.
+fn drop_queue(env: &Env, proposer: &Address) {
+    for id in open(env, proposer).iter() {
+        remove(env, &Key::Operation(id));
+    }
+    remove(env, &Key::Open(proposer.clone()));
+}
+
+// ---- Changes ---------------------------------------------------------------
+
+fn is_tightening(env: &Env, change: &Change) -> Result<bool, Error> {
+    Ok(match change {
+        Change::MintLimit(l) => meter(env, &Key::MintMeter).is_tighter(l.amount, l.window),
+        Change::ClawbackLimit(l) => meter(env, &Key::ClawbackMeter).is_tighter(l.amount, l.window),
+        Change::Delay(delay) => *delay >= timing(env).delay,
+        Change::SetMinter(address, l) => active_minter(env, address)
+            .is_ok_and(|m| load_meter(&m.meter).is_tighter(l.amount, l.window)),
+        Change::RemoveMinter(_) | Change::RemoveCompliance => true,
+        Change::SetCompliance(_)
+        | Change::AddGuardian(_)
+        | Change::RemoveGuardian(_)
+        | Change::TransferOwner(_)
+        | Change::HandOver(_) => false,
+    })
+}
+
+fn apply(env: &Env, change: Change) -> Result<(), Error> {
+    match &change {
+        Change::MintLimit(limit) => reconfigure(env, &Key::MintMeter, limit)?,
+        Change::ClawbackLimit(limit) => reconfigure(env, &Key::ClawbackMeter, limit)?,
+        Change::Delay(delay) => {
+            let mut timing = timing(env);
+            // Lengthening is instant, so it needs a roof: otherwise a stolen
+            // owner key could stall every later repair for as long as it likes.
+            if *delay < timing.min_delay || *delay > timing.recovery {
+                return Err(Error::BadConfig);
+            }
+            timing.delay = *delay;
+            set_instance(env, &Key::Timing, &timing);
+        }
+        Change::SetMinter(address, limit) => set_minter(env, address, limit)?,
+        Change::RemoveMinter(address) => remove_minter(env, address)?,
+        Change::SetCompliance(address) => {
+            require_no_role(env, address)?;
+            if compliance(env).is_some() {
+                remove_compliance(env)?;
+            }
+            set_instance(env, &Key::Compliance, address);
+        }
+        Change::RemoveCompliance => {
+            remove_compliance(env)?;
+        }
+        Change::AddGuardian(address) => add_guardian(env, address)?,
+        Change::RemoveGuardian(address) => {
+            let mut all = guardians(env);
+            let at = all.first_index_of(address).ok_or(Error::NotGuardian)?;
+            if all.len() <= MIN_GUARDIANS {
+                return Err(Error::TooFewGuardians);
+            }
+            all.remove(at);
+            set_instance(env, &Key::Guardians, &all);
+        }
+        Change::TransferOwner(address) => set_owner(env, address)?,
+        Change::HandOver(address) => asset(env).set_admin(address),
+    }
+    Changed { change }.publish(env);
+    Ok(())
+}
+
+fn reconfigure(env: &Env, key: &Key, limit: &Limit) -> Result<(), Error> {
+    let mut shared = meter(env, key);
+    shared.reconfigure(env.ledger().timestamp(), limit.amount, limit.window)?;
+    set_meter(env, key, &shared);
+    Ok(())
+}
+
+fn set_minter(env: &Env, address: &Address, limit: &Limit) -> Result<(), Error> {
+    let now = env.ledger().timestamp();
+    let role = match minter(env, address) {
+        Some(mut role) => {
+            if !role.active {
+                require_no_role(env, address)?;
+            }
+            let mut own = load_meter(&role.meter);
+            own.reconfigure(now, limit.amount, limit.window)?;
+            role.meter = save_meter(env, &own);
+            role.active = true;
+            role
+        }
+        None => {
+            require_no_role(env, address)?;
+            let own = Meter::new(now, limit.amount, limit.window)?;
+            Minter {
+                active: true,
+                epoch: 0,
+                meter: save_meter(env, &own),
+            }
+        }
+    };
+    write(env, &Key::Minter(address.clone()), &role);
+    Ok(())
+}
+
+fn remove_minter(env: &Env, address: &Address) -> Result<(), Error> {
+    let mut role = active_minter(env, address)?;
+    role.active = false;
+    role.epoch += 1;
+    write(env, &Key::Minter(address.clone()), &role);
+    drop_queue(env, address);
+    Ok(())
+}
+
+fn remove_compliance(env: &Env) -> Result<Address, Error> {
+    let officer = compliance(env).ok_or(Error::NotCompliance)?;
+    env.storage().instance().remove(&Key::Compliance);
+    bump_epoch(env, &Key::ComplianceEpoch);
+    drop_queue(env, &officer);
+    Ok(officer)
+}
+
+fn add_guardian(env: &Env, address: &Address) -> Result<(), Error> {
+    require_no_role(env, address)?;
+    let mut all = guardians(env);
+    if all.len() >= MAX_GUARDIANS {
+        return Err(Error::TooManyGuardians);
+    }
+    all.push_back(address.clone());
+    set_instance(env, &Key::Guardians, &all);
+    Ok(())
+}
+
+/// The new owner must sign, so control cannot be sent to an address nobody holds.
+fn set_owner(env: &Env, new_owner: &Address) -> Result<(), Error> {
+    require_no_role(env, new_owner)?;
+    new_owner.require_auth();
+    let old = owner(env);
+    set_instance(env, &Key::Owner, new_owner);
+    bump_epoch(env, &Key::OwnerEpoch);
+    drop_queue(env, &old);
+    Ok(())
+}
