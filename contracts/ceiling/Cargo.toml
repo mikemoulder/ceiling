@@ -17,4 +17,5 @@ ceiling-core.workspace = true
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+ceiling-model.workspace = true
 proptest.workspace = true
