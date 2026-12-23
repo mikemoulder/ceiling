@@ -54,16 +54,18 @@ function build(source: Account, operations: xdr.Operation[]) {
 
 /**
  * Sends classic operations. Pass `source` to pin the sequence number: the
- * transaction then fails if the account did anything after it was read.
+ * transaction then fails if the account did anything after it was read. Pass
+ * `preimage` to sign with a hash signer instead of the key.
  */
 export async function sendClassic(
   key: Keypair,
   operations: xdr.Operation[],
-  options: { cosigners?: Keypair[]; source?: Account } = {},
+  options: { cosigners?: Keypair[]; source?: Account; preimage?: Buffer } = {},
 ): Promise<Outcome> {
   const source = options.source ?? (await horizon.loadAccount(key.publicKey()));
   const tx = build(source as Account, operations).build();
-  tx.sign(key, ...(options.cosigners ?? []));
+  if (options.preimage) tx.signHashX(options.preimage);
+  else tx.sign(key, ...(options.cosigners ?? []));
   try {
     const { hash } = await horizon.submitTransaction(tx);
     return { ok: true, hash, value: undefined };
