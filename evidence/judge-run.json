@@ -1,0 +1,108 @@
+{
+  "ranAt": "2026-12-23T20:38:25.380Z",
+  "codeHash": "eec2ba3982ac1f056184fbcd2f6ed2f17da5c317ec9ef4fcfa25baf072141ab6",
+  "ceiling": "CARRPAELUHHPUUWQAMN6KRWKR3MZ4BUJ6DGSMG7TPG5PNSWIAOCUHSWI",
+  "fundA": "FUND:GDRYZEW5JYTSCWYSYKNLDHJU3WLGXXQAGILUK2WX6V6GKJPWXSZUTCJT",
+  "fundB": "FUND:GAVJDEZWYXJQVS3GCBPV5XAYDJFH76XDRAABAWNAYWGXEPYHITUPGHZT",
+  "heldA": "1000000000.0000000",
+  "heldB": "1000.0000000",
+  "evidence": [
+    {
+      "step": "Hand the admin role to Ceiling",
+      "result": "went through",
+      "hash": "019f2a538d4d73a2d2187bbce20541c2b5480195fd2fab893542b70220a39e47"
+    },
+    {
+      "step": "Lock the issuer account",
+      "result": "went through",
+      "hash": "677dc3d5e85f39898948ef0971cfb90ccff488b82e08d65c63d504396bf54b53"
+    },
+    {
+      "step": "Fund A: print 1,000,000,000",
+      "result": "went through",
+      "hash": "0e683a6a0759c9aee8a81242bb38800b5a5e6942569d16869844d3af2fa48d28"
+    },
+    {
+      "step": "Fund B: print 1,000,000,000 the same way",
+      "result": "refused ({\"transaction\":\"tx_bad_auth\"})"
+    },
+    {
+      "step": "Fund B: mint 1,000,000,000 at once",
+      "result": "refused (FAILED)",
+      "hash": "78856c68678203f88244be52bd617afde852e124e9bdf54d2bf4ec771f53c200"
+    },
+    {
+      "step": "Fund B: mint the whole daily limit of 1,000",
+      "result": "went through",
+      "hash": "415400695b322b50e67efa6c0a2de296afffcc15754583f3b82f5c1e1c4d604a"
+    },
+    {
+      "step": "Fund B: mint 1 more",
+      "result": "refused (OverLimit)"
+    },
+    {
+      "step": "Fund B: queue 1,000,000,000 for later",
+      "result": "went through",
+      "hash": "c447518c0e6b9b3ee484fa410525521960fce3c4a0c6b93a1f62ca03085408e2"
+    },
+    {
+      "step": "One guardian cancels it",
+      "result": "went through",
+      "hash": "b59ebdc9df151d6053f555ca05f155d31fc07457ed963ba63b2c2bad45b4e69e"
+    },
+    {
+      "step": "Fund B: collect the cancelled mint",
+      "result": "refused (UnknownOperation)"
+    },
+    {
+      "step": "One guardian fires the minter",
+      "result": "went through",
+      "hash": "dbbe28d10a6b076418ca53a56358528091899c9d6a8c107503c2349f57f8842d"
+    },
+    {
+      "step": "Fund B: queue again",
+      "result": "refused (NotMinter)"
+    },
+    {
+      "step": "Raise the limit before the delay ends",
+      "result": "refused (TooEarly)"
+    },
+    {
+      "step": "Raise the limit after the delay",
+      "result": "went through",
+      "hash": "37f2f958d5df80fe0ca5145e556e2ddcd05806632713a14c7555b300087b7fee"
+    }
+  ],
+  "paths": [
+    {
+      "path": "issuer-account",
+      "verdict": "closed",
+      "detail": "The account exists, so nobody can recreate it."
+    },
+    {
+      "path": "issuer-keys",
+      "verdict": "closed",
+      "detail": "Keys worth 0 can sign and 1 is needed."
+    },
+    {
+      "path": "one-time-signers",
+      "verdict": "closed",
+      "detail": "No pre-approved transactions or hash signers."
+    },
+    {
+      "path": "issuer-offers",
+      "verdict": "closed",
+      "detail": "The issuer has no open sell offers."
+    },
+    {
+      "path": "asset-admin",
+      "verdict": "closed",
+      "detail": "Ceiling is the admin, CARRPAELUHHPUUWQAMN6KRWKR3MZ4BUJ6DGSMG7TPG5PNSWIAOCUHSWI."
+    },
+    {
+      "path": "allowances",
+      "verdict": "closed",
+      "detail": "The issuer has no live allowances."
+    }
+  ]
+}
