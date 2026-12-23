@@ -130,8 +130,8 @@ export function Demo() {
         <a className="wordmark" href="#top">
           Ceiling
         </a>
-        <a href="#watch">Watch a fund</a>
-        <a href="#scan">Scan an asset</a>
+        <a href="#watch">Watch</a>
+        <a href="#scan">Scan</a>
         <a href="#stories">Stories</a>
         <a href="#check">Check it yourself</a>
       </nav>
