@@ -81,6 +81,14 @@ const ASSET_ERRORS: Record<number, string> = {
   13: 'AssetTrustlineMissing',
 };
 
+const errorCode = (reason: string) => Number(/Error\(Contract, #(\d+)\)/.exec(reason)?.[1]);
+
+/** Names an error of the asset contract itself. */
+export function explainAsset(outcome: Outcome): Outcome {
+  if (outcome.ok) return outcome;
+  return { ...outcome, reason: ASSET_ERRORS[errorCode(outcome.reason)] ?? outcome.reason };
+}
+
 const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
 const PARALLEL_READS = 10;
@@ -139,8 +147,8 @@ export class CeilingBuild {
   /** Turns `Error(Contract, #104)` into `OverLimit`. */
   explain(outcome: Outcome): Outcome {
     if (outcome.ok) return outcome;
-    const code = /Error\(Contract, #(\d+)\)/.exec(outcome.reason)?.[1];
-    return { ...outcome, reason: this.#errors.get(Number(code)) ?? ASSET_ERRORS[Number(code)] ?? outcome.reason };
+    const known = this.#errors.get(errorCode(outcome.reason));
+    return known ? { ...outcome, reason: known } : explainAsset(outcome);
   }
 }
 
