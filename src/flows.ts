@@ -172,7 +172,11 @@ function callFor(who: Person, words: string[], ids: Map<string, number>, stage: 
 
 /** Puts an outcome in the words that flows use. */
 export function wordFor(verb: string, outcome: Outcome, label: string): string {
-  if (!outcome.ok) return outcome.reason.startsWith('needs another signature') ? 'wrong-signer' : outcome.reason.slice(0, 120);
+  if (!outcome.ok) {
+    // The second is what the network says when a contract further down needs a signature that is not there.
+    const unsigned = ['needs another signature', 'HostError: Error(Auth, InvalidAction)'];
+    return unsigned.some((start) => outcome.reason.startsWith(start)) ? 'wrong-signer' : outcome.reason.slice(0, 120);
+  }
   if (verb === 'veto') return outcome.value ? 'cancelled' : 'counted';
   if (typeof outcome.value === 'number') return `queued ${label}`;
   return verb === 'recover' ? 'counted' : 'ok';

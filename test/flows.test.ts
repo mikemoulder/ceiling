@@ -48,5 +48,6 @@ test('outcomes in words', () => {
   assert.equal(wordFor('set', ok(1_000_000), 'a'), 'queued a');
   assert.equal(wordFor('mint', ok(undefined), ''), 'ok');
   assert.equal(wordFor('mint', { ok: false, reason: 'needs another signature: G' }, ''), 'wrong-signer');
+  assert.equal(wordFor('mint', { ok: false, reason: 'HostError: Error(Auth, InvalidAction)\n\nEvent log' }, ''), 'wrong-signer');
   assert.equal(wordFor('mint', { ok: false, reason: 'OverLimit' }, ''), 'OverLimit');
 });

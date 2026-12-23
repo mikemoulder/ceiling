@@ -5,10 +5,10 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Keypair } from '@stellar/stellar-sdk';
 import { type Flow, parseFlows, playFlow, type Played } from '../src/flows.ts';
-import { fund } from '../src/network.ts';
+import { asError, fund } from '../src/network.ts';
 import { build } from './build.ts';
 
-const AT_ONCE = Number(process.env.AT_ONCE ?? 10);
+const AT_ONCE = Number(process.env.AT_ONCE ?? 8);
 /** What one bank account from the faucet can pay for. */
 const FLOWS_PER_BANK = 15;
 
@@ -48,9 +48,10 @@ async function worker(queue: typeof chosen) {
         results.set(flow, { file, title: flow.title, ceiling: ceiling.id, steps: played });
         break;
       } catch (thrown) {
-        const error = thrown instanceof Error ? thrown : new Error(String(thrown));
+        const error = asError(thrown);
         if (!isFinding(error) && attempt < 3) {
           lost++;
+          console.log(`again: ${flow.title} (${error.message.slice(0, 200)})`);
           bank = undefined;
           continue;
         }

@@ -1,7 +1,7 @@
 /** Plays the stories on testnet. `npm run stories` plays all, `npm run stories -- watcher board` some. */
 import { writeFileSync } from 'node:fs';
 import { STORIES, type Story } from '../src/stories.ts';
-import { txLink } from '../src/network.ts';
+import { asError, txLink } from '../src/network.ts';
 import { Tape } from '../src/tape.ts';
 import { build } from './build.ts';
 
@@ -24,7 +24,7 @@ async function play(story: Story) {
   try {
     ids = await story.run(tape, build);
   } catch (error) {
-    problem = error instanceof Error ? error.message : String(error);
+    problem = asError(error).message;
   }
   const { name, title, story: about } = story;
   console.log(`\n${problem ? 'FAIL' : 'ok  '} ${title} (${Math.round((Date.now() - started) / 1_000)}s)\n     ${about}`);

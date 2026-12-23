@@ -14,6 +14,30 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 
+/** What the public servers answer when too many dry runs are waiting. */
+const BUSY = -32004;
+
+/** Waits and asks again while `ask` fails because the server is busy. Other failures pass through. */
+export async function patiently<T>(ask: () => Promise<T>, waits = [1_000, 2_000, 4_000, 8_000, 16_000]): Promise<T> {
+  for (const wait of waits) {
+    try {
+      return await ask();
+    } catch (error) {
+      if ((error as { code?: unknown } | undefined)?.code !== BUSY) throw error;
+      // Spread out, so that everyone who was turned away does not return together.
+      await new Promise((done) => setTimeout(done, wait * (0.5 + Math.random())));
+    }
+  }
+  return ask();
+}
+
+/** Only dry runs are repeated. They change nothing, so asking twice is safe. */
+class PatientServer extends rpc.Server {
+  override simulateTransaction(...args: Parameters<rpc.Server['simulateTransaction']>) {
+    return patiently(() => super.simulateTransaction(...args));
+  }
+}
+
 export interface Network {
   passphrase: string;
   horizon: Horizon.Server;
@@ -23,14 +47,14 @@ export interface Network {
 export const TESTNET: Network = {
   passphrase: Networks.TESTNET,
   horizon: new Horizon.Server('https://horizon-testnet.stellar.org'),
-  soroban: new rpc.Server('https://soroban-testnet.stellar.org'),
+  soroban: new PatientServer('https://soroban-testnet.stellar.org'),
 };
 
 /** For reading only. Nothing in this project signs for mainnet. */
 export const MAINNET: Network = {
   passphrase: Networks.PUBLIC,
   horizon: new Horizon.Server('https://horizon.stellar.org'),
-  soroban: new rpc.Server('https://mainnet.sorobanrpc.com'),
+  soroban: new PatientServer('https://mainnet.sorobanrpc.com'),
 };
 
 export const { passphrase: PASSPHRASE, horizon, soroban } = TESTNET;
@@ -46,6 +70,11 @@ export type Outcome =
   | { ok: false; hash?: string; reason: string };
 
 export class Refused extends Error {}
+
+/** The network library throws plain objects as well, which say nothing when printed. */
+export function asError(thrown: unknown): Error {
+  return thrown instanceof Error ? thrown : new Error(typeof thrown === 'object' ? JSON.stringify(thrown) : String(thrown));
+}
 
 /** For steps that must work. */
 export function must(outcome: Outcome, what: string): { hash: string; value: unknown } {
