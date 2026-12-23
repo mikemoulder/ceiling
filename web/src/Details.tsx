@@ -4,14 +4,19 @@ import { txLink } from '../../src/network.ts';
 
 type Attempt = { ok: boolean; hash?: string };
 
-const LEFTOVERS: { name: keyof typeof traps.hand; what: string }[] = [
+const HAND: Record<string, Attempt> = traps.hand;
+const TOOL: Record<string, Attempt> = traps.tool;
+
+const LEFTOVERS: { name: string; what: string }[] = [
   { name: 'master key', what: 'The issuer’s own key, after the lock' },
   { name: 'open sell offer', what: 'An old offer that creates units when someone buys' },
-  { name: 'old allowance', what: 'A spender the issuer approved months ago' },
+  { name: 'old allowance', what: 'A spender the issuer approved before the lock' },
   { name: 'hash signer', what: 'A second signer that a master-key lock leaves alive' },
+  { name: 'signer added mid-switch', what: 'A signer the thief slips in while the tool is running' },
 ];
 
-function Result({ attempt }: { attempt: Attempt }) {
+function Result({ attempt }: { attempt?: Attempt }) {
+  if (!attempt) return <td>Not tried</td>;
   if (!attempt.ok) return <td>Refused</td>;
   return (
     <td className="bad">
@@ -43,8 +48,8 @@ function Leaks() {
             {LEFTOVERS.map(({ name, what }) => (
               <tr key={name}>
                 <th scope="row">{what}</th>
-                <Result attempt={traps.hand[name]} />
-                <Result attempt={traps.tool[name]} />
+                <Result attempt={HAND[name]} />
+                <Result attempt={TOOL[name]} />
               </tr>
             ))}
           </tbody>

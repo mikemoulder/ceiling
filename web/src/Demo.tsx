@@ -25,7 +25,12 @@ function explain(outcome: Outcome): string {
 function Bar({ name, note, amount, className }: { name: string; note: string; amount: number; className: string }) {
   const over = amount > LIMIT;
   return (
-    <figure className={`bar ${className}`} data-over={over} style={{ '--fill': Math.min(1, amount / LIMIT) } as React.CSSProperties}>
+    <figure
+      className={`bar ${className}`}
+      data-over={over}
+      data-empty={amount === 0}
+      style={{ '--fill': Math.min(1, amount / LIMIT) } as React.CSSProperties}
+    >
       <div className="fill" />
       <figcaption>
         <strong className="amount">{number.format(amount)}</strong>
@@ -42,7 +47,7 @@ function Bar({ name, note, amount, className }: { name: string; note: string; am
 function Log({ lines }: { lines: Line[] }) {
   return (
     <ol className="log" aria-live="polite">
-      {lines.map(({ label, outcome }) => (
+      {lines.toReversed().map(({ label, outcome }) => (
         <li key={label} data-bad={outcome.ok && label.includes('print')}>
           <span>{label}</span>
           <span className="result">
@@ -131,13 +136,11 @@ export function Demo() {
       </div>
       <div className="pitch">
         <h1>
-          Steal the key.
-          <br />
-          You still can’t print the money.
+          <span>Steal the key.</span> <span>You still can’t print the money.</span>
         </h1>
         <p className="lead">
-          One key can create unlimited units of most tokens. Ceiling caps what any stolen key can mint on a live Stellar
-          asset, and holders don’t have to do a thing.
+          An issuer’s key can create unlimited units of its asset. Ceiling caps what a stolen key can mint, even on
+          assets that are already live. Holders don’t have to do a thing.
         </p>
         <div className="controls">
           <Controls {...demo} />

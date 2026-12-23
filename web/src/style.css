@@ -21,7 +21,8 @@ body { overflow-x: hidden; }
 a { color: inherit; text-underline-offset: 3px; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 h1, h2 { font-weight: 640; letter-spacing: -0.035em; line-height: 1.02; text-wrap: balance; }
-h1 { font-size: clamp(38px, 4.7vw, 76px); max-width: 11em; }
+h1 { font-size: clamp(38px, 4.7vw, 76px); max-width: 12em; }
+h1 span { display: block; text-wrap: balance; }
 h2 { font-size: clamp(30px, 3.4vw, 50px); max-width: 18ch; }
 h3, dt { font-size: 18px; font-weight: 640; line-height: 1.35; }
 .lead { font-size: clamp(17px, 1.35vw, 20px); max-width: 56ch; color: var(--soft); text-wrap: pretty; }
@@ -96,18 +97,24 @@ button:disabled { background: var(--soft); cursor: progress; }
 .log li[data-bad='true'] .result { color: var(--bad-text); }
 
 .bars { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: clamp(12px, 2vw, 32px); }
-.bar { position: relative; }
+/* Only the amounts are animated. Animating the height would let a bar drift
+   across the line for a moment whenever the window changes size. */
+@property --fill { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --over { syntax: '<number>'; inherits: true; initial-value: 0; }
+.bar { position: relative; transition: --fill 900ms var(--ease), --over 900ms var(--ease); }
 .fill {
   position: absolute;
-  inset: auto 0 0;
-  height: calc((100% - var(--line-at) - var(--line)) * var(--fill));
+  inset: 0;
+  /* Measured down from the line, so a full bar touches it at any page height. */
+  --under: calc(var(--line-at) + var(--line));
+  top: calc(var(--under) * (1 - var(--over)) + (100% - var(--under)) * (1 - var(--fill)));
   background: var(--ink);
-  transition: height 900ms var(--ease);
 }
-.bar[data-over='true'] .fill { height: 100%; background: var(--bad); }
+.bar[data-over='true'] { --over: 1; }
+.bar[data-over='true'] .fill { background: var(--bad); }
 .bar.a { z-index: 1; }
-figcaption { position: absolute; left: 16px; right: 12px; bottom: 28px; color: var(--ground); display: grid; gap: 6px; font-size: 15px; line-height: 1.4; }
-.bar:not([data-over='true'])[style*='--fill: 0'] figcaption, .bar[style*='--fill:0'] figcaption { color: var(--ink); }
+figcaption { position: absolute; left: 16px; right: 12px; top: calc(var(--line-at) + var(--line) + 20px); color: var(--ground); display: grid; gap: 6px; font-size: 15px; line-height: 1.4; transition: color 300ms; }
+.bar[data-empty='true'] figcaption { color: var(--ink); }
 .bar { container-type: size; }
 .amount { font-size: clamp(17px, 12cqi, 38px); letter-spacing: -0.03em; line-height: 1.05; font-weight: 680; }
 
@@ -151,8 +158,8 @@ footer .wordmark { color: var(--ink); }
   .line { z-index: 0; }
   .pitch { padding: 32px var(--gutter) 40px; background: var(--ground); border-top: 1px solid var(--ink); }
   nav a:not(.wordmark) { display: none; }
-  nav { height: 60px; }
-  figcaption { bottom: 16px; left: 12px; }
+  nav { height: 60px; inset: 0 0 auto; padding: 0 var(--gutter); background: var(--ground); }
+  figcaption { left: 12px; }
   .line span { display: none; }
   .split { grid-template-columns: 1fr; }
   .log li { grid-template-columns: 1fr; }
