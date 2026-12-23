@@ -1,15 +1,6 @@
 /** The Ceiling contract: deploying it, calling it, and reading its answers. */
-import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { Address, Contract, contract, hash, type Keypair, Operation } from '@stellar/stellar-sdk';
 import { must, type Outcome, read, sendAnyway, sendContract, soroban } from './network.ts';
-
-const wasm = readFileSync(new URL('../artifacts/ceiling.wasm', import.meta.url));
-const spec = contract.Spec.fromWasm(wasm);
-const errors = new Map(spec.errorCases().map((e) => [Number(e.value), String(e.name)]));
-
-/** The hash of the build this tool trusts. */
-export const CODE_HASH = Buffer.from(hash(wasm)).toString('hex');
 
 export interface Limit {
   amount: bigint;
@@ -52,49 +43,65 @@ export interface Status {
   next_id: number;
 }
 
-/** Turns `Error(Contract, #4)` into `OverLimit`. */
-function explain(outcome: Outcome): Outcome {
-  if (outcome.ok) return outcome;
-  const code = /Error\(Contract, #(\d+)\)/.exec(outcome.reason)?.[1];
-  return { ...outcome, reason: errors.get(Number(code)) ?? outcome.reason };
-}
+const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
-export class Ceiling {
-  readonly id: string;
+/** One compiled build of the contract. Works in Node and in a browser. */
+export class CeilingBuild {
+  readonly wasm: Uint8Array;
+  readonly hash: string;
+  readonly spec: contract.Spec;
+  readonly #errors: Map<number, string>;
 
-  constructor(id: string) {
-    this.id = id;
+  constructor(wasm: Uint8Array) {
+    this.wasm = wasm;
+    this.hash = toHex(hash(wasm as Buffer));
+    this.spec = contract.Spec.fromWasm(wasm as Buffer);
+    this.#errors = new Map(this.spec.errorCases().map((e) => [Number(e.value), String(e.name)]));
   }
 
-  static async deploy(key: Keypair, setup: Setup, minters: [string, Limit][]): Promise<Ceiling> {
-    const wasmHash = Buffer.from(CODE_HASH, 'hex');
+  /** Uploads the code if the network does not have it yet, then deploys it. */
+  async deploy(key: Keypair, setup: Setup, minters: [string, Limit][]): Promise<Ceiling> {
+    const wasmHash = hash(this.wasm as Buffer);
     const uploaded = await soroban.getContractWasmByHash(wasmHash).then(() => true, () => false);
-    if (!uploaded) must(await sendContract(key, Operation.uploadContractWasm({ wasm })), 'upload Ceiling');
-    const made = must(
-      await sendContract(
-        key,
-        Operation.createCustomContract({
-          address: new Address(key.publicKey()),
-          wasmHash,
-          salt: randomBytes(32),
-          constructorArgs: spec.funcArgsToScVals('__constructor', { setup, minters }),
-        }),
-      ),
-      'deploy Ceiling',
-    );
-    return new Ceiling(made.value as string);
+    if (!uploaded) must(await sendContract(key, Operation.uploadContractWasm({ wasm: this.wasm })), 'upload Ceiling');
+    const operation = Operation.createCustomContract({
+      address: new Address(key.publicKey()),
+      wasmHash,
+      salt: crypto.getRandomValues(new Uint8Array(32)),
+      constructorArgs: this.spec.funcArgsToScVals('__constructor', { setup, minters }),
+    });
+    return new Ceiling(this, must(await sendContract(key, operation), 'deploy Ceiling').value as string);
+  }
+
+  /** Turns `Error(Contract, #4)` into `OverLimit`. */
+  explain(outcome: Outcome): Outcome {
+    if (outcome.ok) return outcome;
+    const code = /Error\(Contract, #(\d+)\)/.exec(outcome.reason)?.[1];
+    return { ...outcome, reason: this.#errors.get(Number(code)) ?? outcome.reason };
+  }
+}
+
+/** One deployed Ceiling. */
+export class Ceiling {
+  readonly build: CeilingBuild;
+  readonly id: string;
+
+  constructor(build: CeilingBuild, id: string) {
+    this.build = build;
+    this.id = id;
   }
 
   /** Signs with `key`, which must hold the role the call needs. */
   async call(key: Keypair, method: string, args: Record<string, unknown>): Promise<Outcome> {
-    const values = spec.funcArgsToScVals(method, args);
-    return explain(await sendContract(key, new Contract(this.id).call(method, ...values)));
+    const values = this.build.spec.funcArgsToScVals(method, args);
+    return this.build.explain(await sendContract(key, new Contract(this.id).call(method, ...values)));
   }
 
   /** Puts a refused call on the ledger. `allowed` are arguments that would pass. */
   async force(key: Keypair, method: string, args: Record<string, unknown>, allowed: Record<string, unknown>) {
-    const [real, borrowed] = [args, allowed].map((a) => spec.funcArgsToScVals(method, a));
-    return explain(await sendAnyway(key, this.id, method, real!, borrowed!));
+    const { spec } = this.build;
+    const real = spec.funcArgsToScVals(method, args);
+    return this.build.explain(await sendAnyway(key, this.id, method, real, spec.funcArgsToScVals(method, allowed)));
   }
 
   async status(): Promise<Status> {

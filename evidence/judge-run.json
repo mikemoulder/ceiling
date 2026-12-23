@@ -1,76 +1,64 @@
 {
-  "ranAt": "2026-12-23T20:38:25.380Z",
-  "codeHash": "eec2ba3982ac1f056184fbcd2f6ed2f17da5c317ec9ef4fcfa25baf072141ab6",
-  "ceiling": "CARRPAELUHHPUUWQAMN6KRWKR3MZ4BUJ6DGSMG7TPG5PNSWIAOCUHSWI",
-  "fundA": "FUND:GDRYZEW5JYTSCWYSYKNLDHJU3WLGXXQAGILUK2WX6V6GKJPWXSZUTCJT",
-  "fundB": "FUND:GAVJDEZWYXJQVS3GCBPV5XAYDJFH76XDRAABAWNAYWGXEPYHITUPGHZT",
-  "heldA": "1000000000.0000000",
-  "heldB": "1000.0000000",
-  "evidence": [
+  "ranAt": "2026-12-23T20:58:00.387Z",
+  "codeHash": "87c2ed908f8de064784881ba2dba2dfc2fffdf83482792f1774a500db4cacf35",
+  "ceiling": "CBGKCQQ7AD4A6KZFD3NRNPCXITBNRKKR7M47YNJLCKGSGSFNUJQNNEHV",
+  "fundA": "FUND:GBPKB643GGV3YF6SNSGYKNQB25WVCCLZHATLWW2CV3AAT236X7CKAGJ2",
+  "fundB": "FUND:GDMZNPLNG5SUFEMNMVZT57HU3CVQRADPNC5FZ2ACDWYFE6OO34XMVNTW",
+  "held": {
+    "a": "1000000000.0000000",
+    "b": "1000.0000000"
+  },
+  "steps": [
     {
-      "step": "Hand the admin role to Ceiling",
+      "label": "Fund A: print 1,000,000,000 with the issuer key",
       "result": "went through",
-      "hash": "019f2a538d4d73a2d2187bbce20541c2b5480195fd2fab893542b70220a39e47"
+      "hash": "f14a913f3b445cd0095103c2a474098c155b0d80a50efd5f24545dcbccba6043"
     },
     {
-      "step": "Lock the issuer account",
-      "result": "went through",
-      "hash": "677dc3d5e85f39898948ef0971cfb90ccff488b82e08d65c63d504396bf54b53"
-    },
-    {
-      "step": "Fund A: print 1,000,000,000",
-      "result": "went through",
-      "hash": "0e683a6a0759c9aee8a81242bb38800b5a5e6942569d16869844d3af2fa48d28"
-    },
-    {
-      "step": "Fund B: print 1,000,000,000 the same way",
+      "label": "Fund B: print 1,000,000,000 with the issuer key",
       "result": "refused ({\"transaction\":\"tx_bad_auth\"})"
     },
     {
-      "step": "Fund B: mint 1,000,000,000 at once",
-      "result": "refused (FAILED)",
-      "hash": "78856c68678203f88244be52bd617afde852e124e9bdf54d2bf4ec771f53c200"
+      "label": "Fund B: mint 1,000,000,000 with the minter key",
+      "result": "refused (OverLimit)",
+      "hash": "c5fa11674230fd47dace06306f608d75c9198e9c452dd99eb518e217336837e4"
     },
     {
-      "step": "Fund B: mint the whole daily limit of 1,000",
+      "label": "Fund B: mint the whole daily limit of 1,000",
       "result": "went through",
-      "hash": "415400695b322b50e67efa6c0a2de296afffcc15754583f3b82f5c1e1c4d604a"
+      "hash": "903580af8ae06b8f53990ff519db079624749f25be77f2f99b5a8eb276f45590"
     },
     {
-      "step": "Fund B: mint 1 more",
+      "label": "Fund B: mint 1 more",
       "result": "refused (OverLimit)"
     },
     {
-      "step": "Fund B: queue 1,000,000,000 for later",
+      "label": "Fund B: queue 1,000,000,000 for after the delay",
       "result": "went through",
-      "hash": "c447518c0e6b9b3ee484fa410525521960fce3c4a0c6b93a1f62ca03085408e2"
+      "hash": "b4961e7aa3a84204246d91cbc2386931e8d0859970d1166d6b5d271a9c4c8836"
     },
     {
-      "step": "One guardian cancels it",
+      "label": "One guardian cancels the queued mint",
       "result": "went through",
-      "hash": "b59ebdc9df151d6053f555ca05f155d31fc07457ed963ba63b2c2bad45b4e69e"
+      "hash": "2cc5b232963ae1bb9f6e15f897a4da59c52d42b4090c729a028b67671219137c"
     },
     {
-      "step": "Fund B: collect the cancelled mint",
+      "label": "Fund B: collect the cancelled mint",
       "result": "refused (UnknownOperation)"
     },
     {
-      "step": "One guardian fires the minter",
+      "label": "One guardian revokes the stolen minter key",
       "result": "went through",
-      "hash": "dbbe28d10a6b076418ca53a56358528091899c9d6a8c107503c2349f57f8842d"
+      "hash": "66e5eb10286aaa97530d9e504992912b3f034fef358ea012214bf3a77f11d42f"
     },
     {
-      "step": "Fund B: queue again",
+      "label": "Fund B: queue again with the revoked key",
       "result": "refused (NotMinter)"
     },
     {
-      "step": "Raise the limit before the delay ends",
-      "result": "refused (TooEarly)"
-    },
-    {
-      "step": "Raise the limit after the delay",
+      "label": "Raise the daily limit after the delay",
       "result": "went through",
-      "hash": "37f2f958d5df80fe0ca5145e556e2ddcd05806632713a14c7555b300087b7fee"
+      "hash": "3aa9579ec78174dcdc6f87f76da3a5ffb289b5f2c8a71ce318bd1fa4ecdd514b"
     }
   ],
   "paths": [
@@ -97,7 +85,7 @@
     {
       "path": "asset-admin",
       "verdict": "closed",
-      "detail": "Ceiling is the admin, CARRPAELUHHPUUWQAMN6KRWKR3MZ4BUJ6DGSMG7TPG5PNSWIAOCUHSWI."
+      "detail": "Ceiling is the admin, CBGKCQQ7AD4A6KZFD3NRNPCXITBNRKKR7M47YNJLCKGSGSFNUJQNNEHV."
     },
     {
       "path": "allowances",

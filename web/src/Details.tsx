@@ -1,0 +1,183 @@
+import judge from '../../evidence/judge-run.json';
+import traps from '../../evidence/traps-run.json';
+import { txLink } from '../../src/network.ts';
+
+type Attempt = { ok: boolean; hash?: string };
+
+const LEFTOVERS: { name: keyof typeof traps.hand; what: string }[] = [
+  { name: 'master key', what: 'The issuer’s own key, after the lock' },
+  { name: 'open sell offer', what: 'An old offer that creates units when someone buys' },
+  { name: 'old allowance', what: 'A spender the issuer approved months ago' },
+  { name: 'hash signer', what: 'A second signer that a master-key lock leaves alive' },
+];
+
+function Result({ attempt }: { attempt: Attempt }) {
+  if (!attempt.ok) return <td>Refused</td>;
+  return (
+    <td className="bad">
+      <a href={txLink(attempt.hash!)} target="_blank" rel="noreferrer">
+        1,000,000 created
+      </a>
+    </td>
+  );
+}
+
+function Leaks() {
+  return (
+    <section id="leaks">
+      <h2>Locking the issuer is not enough</h2>
+      <p className="lead">
+        We gave two issuers the same leftovers. One was locked by hand: admin role moved, master key disabled. The other
+        went through our switch-over tool. Then we tried to mint.
+      </p>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>What the thief tried</th>
+              <th>Locked by hand</th>
+              <th>Switched with the tool</th>
+            </tr>
+          </thead>
+          <tbody>
+            {LEFTOVERS.map(({ name, what }) => (
+              <tr key={name}>
+                <th scope="row">{what}</th>
+                <Result attempt={traps.hand[name]} />
+                <Result attempt={traps.tool[name]} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="note">
+        Testnet, {new Date(traps.ranAt).toISOString().slice(0, 10)}. Repeat it with <code>npm run traps</code>.
+      </p>
+    </section>
+  );
+}
+
+/** Two bursts either side of midnight, and what each kind of limit lets by. */
+function Midnight() {
+  return (
+    <figure className="midnight">
+      <svg viewBox="0 0 640 250" role="img" aria-label="A limit that resets at midnight lets 2,000 through in two seconds. The rolling limit lets 1,000 through.">
+        <g className="grid">
+          <path d="M0 110H640M0 230H640" />
+          <path d="M320 20V230" className="dash" />
+        </g>
+        <text x="0" y="20">Resets every day</text>
+        <text x="0" y="140">Ceiling, any 24 hours</text>
+        <text x="332" y="32" className="soft">midnight</text>
+        <path className="bad" d="M280 40h36v70h-36zM324 40h36v70h-36z" />
+        <path className="good" d="M280 160h36v70h-36z" />
+        <path className="ghost" d="M324.5 160.5h35v69h-35z" />
+        <text x="640" y="80" textAnchor="end" className="big bad">2,000</text>
+        <text x="640" y="200" textAnchor="end" className="big">1,000</text>
+      </svg>
+      <figcaption>Two full mints, one second either side of midnight, with a daily limit of 1,000.</figcaption>
+    </figure>
+  );
+}
+
+function Rules() {
+  return (
+    <section id="rules">
+      <h2>Tightening is instant. Loosening waits.</h2>
+      <div className="split">
+        <dl>
+          <dt>Small mints hit a rolling limit</dt>
+          <dd>It covers any 24 hours, not a calendar day, so there is no reset for a thief to wait for.</dd>
+          <dt>Large mints wait in public</dt>
+          <dd>Anything over the limit is queued for days. Any one guardian can cancel it.</dd>
+          <dt>So does every change that adds risk</dt>
+          <dd>Raising a limit, adding a minter and moving control all queue. Cutting a limit applies at once.</dd>
+          <dt>No single guardian can take over</dt>
+          <dd>A guardian cannot create units, block its own removal, or hold a pause for more than half the time.</dd>
+        </dl>
+        <Midnight />
+      </div>
+    </section>
+  );
+}
+
+const STOLEN = [
+  ['The issuer key', 'Nothing. It no longer signs.'],
+  ['One minter key', 'Its own daily limit, until a guardian revokes it.'],
+  ['Every minter key and the owner key', 'One daily limit per 24 hours, until guardians step in.'],
+  ['One guardian key', 'Creates nothing. Can delay and cancel until the owner removes it.'],
+  ['Half the guardians and the owner', 'Everything, after public delays. This is the trust Ceiling needs.'],
+] as const;
+
+function Worst() {
+  return (
+    <section>
+      <h2>What each stolen key is worth</h2>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Stolen</th>
+              <th>The most a thief gets</th>
+            </tr>
+          </thead>
+          <tbody>
+            {STOLEN.map(([who, worst]) => (
+              <tr key={who}>
+                <th scope="row">{who}</th>
+                <td>{worst}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function Check() {
+  return (
+    <section id="check">
+      <h2>Check it yourself</h2>
+      <div className="split">
+        <div>
+          <p className="lead">One command builds both funds on testnet, runs every theft above and prints each transaction.</p>
+          <pre>
+            <code>{'npm install\nnpm run judge'}</code>
+          </pre>
+          <p className="note">
+            Recorded contract:{' '}
+            <a href={`https://stellar.expert/explorer/testnet/contract/${judge.ceiling}`} target="_blank" rel="noreferrer">
+              {judge.ceiling.slice(0, 8)}…{judge.ceiling.slice(-8)}
+            </a>
+          </p>
+        </div>
+        <div>
+          <h3>What it does not do</h3>
+          <ul>
+            <li>It does not check that new units are backed. It limits how many can appear.</li>
+            <li>If every guardian sleeps through the delay, a queued mint goes through.</li>
+            <li>It has not been audited, and it runs on testnet only.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function Details() {
+  return (
+    <>
+      <main>
+        <Leaks />
+        <Rules />
+        <Worst />
+        <Check />
+      </main>
+      <footer>
+        <span className="wordmark">Ceiling</span>
+        <span>Open source, Apache-2.0. Built for Stellar Hacks: Full Orbit.</span>
+      </footer>
+    </>
+  );
+}

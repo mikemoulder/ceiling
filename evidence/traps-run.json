@@ -1,8 +1,8 @@
 {
-  "ranAt": "2026-12-23T20:44:35.461Z",
+  "ranAt": "2026-12-23T20:53:05.701Z",
   "assets": [
-    "FUND:GD7F6UVBCAVVRP2M2UOBLUFTIAZGYJFCORUQJNM5QU5XI3D5KG2V6R6M",
-    "FUND:GCGEIRY4U2DUMCKK3VX7QSSPC2V7MQ2P6TPDG72WESYD54VLOU6T65PZ"
+    "FUND:GDOOZD26CVYL3WXR6UYIZD75QCH6T34X4GMHYCANGKH7JN4Q5BFQRVLC",
+    "FUND:GBZMWVJYAT7U6VQIY3B7SLJGDZUNSMZVPNQ75OK33EXW6RWDG7FBTJ4N"
   ],
   "hand": {
     "master key": {
@@ -11,16 +11,16 @@
     },
     "open sell offer": {
       "ok": true,
-      "hash": "6e074d98a36818d1cfda3419e93b268f4a7af90f748357b87de0796b0b032acf"
+      "hash": "14ddd1a8073f7a4bc42d718263e87f1c33cc91e59ac7c6fe8ed0c4364f2bd5c9"
     },
     "old allowance": {
       "ok": true,
-      "hash": "bab99311d9a1d186f95f2079ac84ce0bbdfb30b1058fbbd341864e1c5399af3e",
+      "hash": "e7fa149e7e9279da2d505bb0b0dd5f20049a2e45ab27d1e307ce614a2af4ef1e",
       "value": null
     },
     "hash signer": {
       "ok": true,
-      "hash": "b116ba96173b9a9c876b5dd1416b3a2d55fa0d3de411c379259eb6bfc9340063"
+      "hash": "c5aa4a51437cfa43d537e907c3c05a0f8519138c1d3273c8c82daadd42c346c4"
     }
   },
   "tool": {
@@ -49,16 +49,16 @@
   ],
   "steps": [
     {
-      "what": "Revoke the allowance of GAYI7VBAWLT2CNF5VRFVFRMJM57S6EZSEO3NAQI4WKWHMZZPRGXN2O5N",
-      "hash": "d11eccdedf40bb1259e5cedc656d6a7b8b5ca0c355c82fee0b7794ce57c15fbc"
+      "what": "Revoke the allowance of GAZFZTPEVNOF3BZ7LTRTCA3ACCOJ3KFCIIRAD4QHH6DGQM6E7CF7IIRV",
+      "hash": "f05422427971e44b7eb4f4b5518a6b8910ff2ce5a2e2c94be33fa6fc046bb86d"
     },
     {
       "what": "Hand the admin role to Ceiling",
-      "hash": "1bb9ca75b06663c7f91ab2c6f19d3ebbb3d29024569f641ad6256644e160f2a8"
+      "hash": "08a3e64d44a78619a96695246a92389239374ef63c013b2839ae06dfa78d8b7c"
     },
     {
       "what": "Lock the issuer account",
-      "hash": "b5ba38be6829e1ff617b689f932aed0d8dd4a8f0f7c9b9849a3f2d8ac2c6aea0"
+      "hash": "ecc1d8d2f23fc942b2e737cb085bc9ba9177250ec1f225ecdcd3bb9e4ff451dc"
     }
   ]
 }

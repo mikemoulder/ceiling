@@ -7,10 +7,11 @@
 import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { Address, Asset, hash, Keypair, nativeToScVal, Operation } from '@stellar/stellar-sdk';
-import { Ceiling, CODE_HASH } from '../src/ceiling.ts';
+import type { Ceiling } from '../src/ceiling.ts';
 import { judge, snapshot } from '../src/mint-paths.ts';
 import { fund, must, type Outcome, PASSPHRASE, sendClassic, sendContract, soroban } from '../src/network.ts';
 import { switchOver } from '../src/switch.ts';
+import { build } from './build.ts';
 
 const DAY = 86_400n;
 const [byHand, byTool, thief, owner, g1, g2, g3] = Array.from({ length: 7 }, () => Keypair.random()) as [
@@ -28,7 +29,7 @@ must(await sendClassic(thief, assets.map((asset) => Operation.changeTrust({ asse
 
 async function deployCeiling(asset: Asset): Promise<Ceiling> {
   must(await sendContract(owner, Operation.createStellarAssetContract({ asset })), 'asset contract');
-  return Ceiling.deploy(
+  return build.deploy(
     owner,
     {
       token: asset.contractId(PASSPHRASE),
@@ -94,7 +95,7 @@ async function attack(issuer: Keypair, asset: Asset): Promise<Record<string, Out
   };
 }
 
-const found = judge(await snapshot(assets[0]), CODE_HASH).filter((p) => p.verdict !== 'closed').map((p) => p.path);
+const found = judge(await snapshot(assets[0]), build.hash).filter((p) => p.verdict !== 'closed').map((p) => p.path);
 const hand = await attack(byHand, assets[0]);
 const tool = await attack(byTool, assets[1]);
 const say = (o: Outcome) => (o.ok ? 'MINTED 1,000,000' : 'refused');

@@ -12,14 +12,23 @@
     "traps": "tsx scripts/traps.ts",
     "scan": "tsx scripts/scan.ts",
     "test": "tsx --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
+    "dev": "vite web",
+    "build": "vite build web"
   },
   "dependencies": {
+    "@fontsource-variable/public-sans": "^5.3.1",
     "@stellar/stellar-sdk": "17.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "typescript": "^5.9.0"
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.3.8"
   }
 }

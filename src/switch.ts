@@ -18,7 +18,7 @@ import {
   StrKey,
   type xdr,
 } from '@stellar/stellar-sdk';
-import { Ceiling, CODE_HASH } from './ceiling.ts';
+import type { Ceiling } from './ceiling.ts';
 import { judge, type MintPath, type Signer, snapshot, type Snapshot } from './mint-paths.ts';
 import { must, PASSPHRASE, Refused, sendClassic, sendContract, soroban } from './network.ts';
 
@@ -88,7 +88,7 @@ export async function switchOver(
   // Nothing is changed until the target has been checked.
   const target = await ceiling.status();
   if (target.token !== token) throw new Refused('This Ceiling was deployed for a different asset');
-  if ((await codeHash(ceiling.id)) !== CODE_HASH) throw new Refused('This contract is not the Ceiling build we trust');
+  if ((await codeHash(ceiling.id)) !== ceiling.build.hash) throw new Refused('This contract is not the Ceiling build we trust');
 
   let before = await snapshot(asset);
   if (!before.exists) throw new Refused('The issuer account does not exist');
@@ -131,7 +131,7 @@ export async function switchOver(
   const source = new Account(issuer.publicKey(), before.sequence);
   done('Lock the issuer account', must(await sendClassic(issuer, operations, { cosigners, source }), 'lock'));
 
-  const paths = judge(await snapshot(asset), CODE_HASH);
+  const paths = judge(await snapshot(asset), ceiling.build.hash);
   const open = paths.filter((p) => p.verdict === 'open' || (p.verdict === 'unknown' && !acceptUnknown));
   if (open.length > 0) throw new Refused(`Still open after the lock: ${open.map((p) => p.path).join(', ')}`);
   return { steps, paths };
