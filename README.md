@@ -32,8 +32,7 @@ npm run judge
 
 You need Node 22.12 or newer. No wallet, no Rust, no API key. In about three
 minutes this creates two identical funds on testnet, moves one under Ceiling,
-steals every key except the guardians', and tries to print a billion units of
-each. Each step prints a link to its transaction. A refused call normally never
+steals the issuer and minter keys, and tries to print a billion units of each. Each step prints a link to its transaction. A refused call normally never
 reaches the ledger, so the biggest one is forced onto it for you to look up.
 
 The same run works in a browser with `npm run dev`.
@@ -58,8 +57,8 @@ Ceiling is a Soroban contract that becomes the admin of the asset's own
 contract. The issuer account is then locked for good, so every new unit has to
 pass three rules.
 
-1. **Tightening is instant. Loosening waits.** Anyone in charge can cut a limit
-   at once. Raising one waits in public, and any guardian can cancel it.
+1. **Tightening is instant. Loosening waits.** The owner can cut a limit at
+   once. Raising one waits in public, and any guardian can cancel it.
 2. **Small mints meet a rolling limit. Large mints meet a delay.** The limit
    covers any 24 hours, not a calendar day, so there is no reset to wait for.
 3. **No single key can take over.** That includes the owner's and each

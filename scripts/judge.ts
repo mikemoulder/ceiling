@@ -24,7 +24,7 @@ const change = { tag: 'MintLimit', values: [2n * DAILY_LIMIT * UNIT] };
 const raise = must(await ceiling.call(keys.owner, 'configure', { change }), 'queue a higher limit').value as number;
 const matureAt = Date.now() + 75_000;
 
-console.log('\nEvery key but the guardians is stolen');
+console.log('\nThe issuer and minter keys are stolen');
 for (const act of Object.values(ACTS)) record(act.label, await act.run(stage), act.expected);
 
 console.log('\nThe honest owner is not stuck');
