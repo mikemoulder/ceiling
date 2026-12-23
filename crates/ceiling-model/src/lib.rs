@@ -202,6 +202,7 @@ fn positive(amount: i64) -> Result<(), Refusal> {
 }
 
 impl State {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         now: u64,
         window: u64,
@@ -581,7 +582,7 @@ impl State {
             }
             // Half of those who may vote, rounded up.
             Action::Change(_, Change::RemoveGuardian(_)) => guardians / 2,
-            Action::Change(_, Change::AddGuardian(_)) | Action::Recover(_) => (guardians + 1) / 2,
+            Action::Change(_, Change::AddGuardian(_)) | Action::Recover(_) => guardians.div_ceil(2),
             _ => 1,
         };
         op.vetoes.push(by);
