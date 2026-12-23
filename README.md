@@ -36,7 +36,8 @@ steals the issuer and minter keys, and tries to print a billion units of each.
 Each step prints a link to its transaction. A refused call normally never
 reaches the ledger, so the biggest one is forced onto it for you to look up.
 
-The same run works in a browser with `npm run dev`.
+The same run works in a browser, at
+[ceiling-202.pages.dev](https://ceiling-202.pages.dev) or with `npm run dev`.
 
 | | Fund A, ordinary issuer | Fund B, under Ceiling |
 | --- | --- | --- |
