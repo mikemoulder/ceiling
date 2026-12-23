@@ -1,0 +1,164 @@
+/** Talking to Stellar testnet. This project never connects to mainnet. */
+import {
+  Account,
+  BASE_FEE,
+  Contract,
+  Horizon,
+  Keypair,
+  Networks,
+  Operation,
+  rpc,
+  scValToNative,
+  TransactionBuilder,
+  xdr,
+} from '@stellar/stellar-sdk';
+
+export const PASSPHRASE = Networks.TESTNET;
+export const horizon = new Horizon.Server('https://horizon-testnet.stellar.org');
+export const soroban = new rpc.Server('https://soroban-testnet.stellar.org');
+
+/** Any valid address works as the source of a read. */
+const READER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+const FEE = String(Number(BASE_FEE) * 1_000);
+const TIMEOUT_SECS = 60;
+
+export type Outcome =
+  | { ok: true; hash: string; value: unknown }
+  /** `hash` is set when the network recorded the failure on the ledger. */
+  | { ok: false; hash?: string; reason: string };
+
+export class Refused extends Error {}
+
+/** For steps that must work. */
+export function must(outcome: Outcome, what: string): { hash: string; value: unknown } {
+  if (!outcome.ok) throw new Refused(`${what}: ${outcome.reason}`);
+  return outcome;
+}
+
+export const txLink = (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`;
+
+export async function fund(key: Keypair): Promise<Keypair> {
+  for (let attempt = 1; ; attempt++) {
+    const reply = await fetch(`https://friendbot.stellar.org?addr=${key.publicKey()}`);
+    if (reply.ok) return key;
+    if (attempt === 4) throw new Error(`Friendbot refused to fund an account (${reply.status})`);
+    await new Promise((done) => setTimeout(done, attempt * 1_500));
+  }
+}
+
+function build(source: Account, operations: xdr.Operation[]) {
+  const builder = new TransactionBuilder(source, { fee: FEE, networkPassphrase: PASSPHRASE });
+  for (const operation of operations) builder.addOperation(operation);
+  return builder.setTimeout(TIMEOUT_SECS);
+}
+
+/**
+ * Sends classic operations. Pass `source` to pin the sequence number: the
+ * transaction then fails if the account did anything after it was read.
+ */
+export async function sendClassic(
+  key: Keypair,
+  operations: xdr.Operation[],
+  options: { cosigners?: Keypair[]; source?: Account } = {},
+): Promise<Outcome> {
+  const source = options.source ?? (await horizon.loadAccount(key.publicKey()));
+  const tx = build(source as Account, operations).build();
+  tx.sign(key, ...(options.cosigners ?? []));
+  try {
+    const { hash } = await horizon.submitTransaction(tx);
+    return { ok: true, hash, value: undefined };
+  } catch (error) {
+    const codes = (error as { response?: { data?: { extras?: { result_codes?: unknown } } } })
+      .response?.data?.extras?.result_codes;
+    if (!codes) throw error;
+    return { ok: false, reason: JSON.stringify(codes) };
+  }
+}
+
+/** Runs a contract call without sending it. */
+export async function simulate(contractId: string, method: string, args: xdr.ScVal[], from = READER) {
+  const call = new Contract(contractId).call(method, ...args);
+  return soroban.simulateTransaction(build(new Account(from, '0'), [call]).build());
+}
+
+export async function read(contractId: string, method: string, args: xdr.ScVal[] = []) {
+  const result = await simulate(contractId, method, args);
+  if (rpc.Api.isSimulationError(result)) throw new Refused(result.error);
+  return scValToNative((result as rpc.Api.SimulateTransactionSuccessResponse).result!.retval);
+}
+
+/** The error code the contract itself raised, from the ledger's own record. */
+function contractError(done: rpc.Api.GetTransactionResponse): string | undefined {
+  if (!('diagnosticEventsXdr' in done)) return undefined;
+  for (const { event } of done.diagnosticEventsXdr ?? []) {
+    const [name, error] = event.body.v0.topics;
+    if (name && scValToNative(name) === 'error' && error?.type === 'scvError' && error.error.type === 'sceContract') {
+      return `Error(Contract, #${error.error.contractCode})`;
+    }
+  }
+  return undefined;
+}
+
+async function submit(tx: ReturnType<ReturnType<typeof build>['build']>, signers: Keypair[]): Promise<Outcome> {
+  tx.sign(...signers);
+  const sent = await soroban.sendTransaction(tx);
+  if (sent.status === 'ERROR') return { ok: false, reason: sent.errorResult?.toXDR('base64') ?? 'rejected' };
+  const done = await soroban.pollTransaction(sent.hash, { attempts: 40 });
+  if (done.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+    return { ok: true, hash: sent.hash, value: done.returnValue && scValToNative(done.returnValue) };
+  }
+  return { ok: false, hash: sent.hash, reason: contractError(done) ?? done.status };
+}
+
+/** Simulates, then sends if the simulation passed. */
+export async function sendContract(
+  key: Keypair,
+  operation: xdr.Operation,
+  cosigners: Keypair[] = [],
+): Promise<Outcome> {
+  const tx = build(await soroban.getAccount(key.publicKey()), [operation]).build();
+  const simulated = await soroban.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(simulated)) return { ok: false, reason: simulated.error };
+  return submit(rpc.assembleTransaction(tx, simulated).build(), [key, ...cosigners]);
+}
+
+/**
+ * Sends a call that is expected to fail, so that the refusal is on the ledger
+ * where anyone can look it up. Wallets stop at the failed simulation; a thief
+ * would not. The footprint is borrowed from `allowed`, the same call with
+ * arguments that pass.
+ */
+export async function sendAnyway(
+  key: Keypair,
+  contractId: string,
+  method: string,
+  args: xdr.ScVal[],
+  allowed: xdr.ScVal[],
+): Promise<Outcome> {
+  const contract = new Contract(contractId);
+  const account = await soroban.getAccount(key.publicKey());
+  const sequence = account.sequenceNumber();
+  const probe = await soroban.simulateTransaction(build(account, [contract.call(method, ...allowed)]).build());
+  if (rpc.Api.isSimulationError(probe)) return { ok: false, reason: probe.error };
+
+  const auth = [
+    new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: contract.address().toScAddress(),
+            functionName: method,
+            args,
+          }),
+        ),
+        subInvocations: [],
+      }),
+    }),
+  ];
+  const operation = Operation.invokeContractFunction({ contract: contractId, function: method, args, auth });
+  const tx = build(new Account(key.publicKey(), sequence), [operation])
+    .setSorobanData(probe.transactionData.build())
+    .build();
+  return submit(tx, [key]);
+}
