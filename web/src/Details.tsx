@@ -1,6 +1,8 @@
 import judge from '../../evidence/judge-run.json';
 import traps from '../../evidence/traps-run.json';
 import { txLink } from '../../src/network.ts';
+import { Flows } from './Flows.tsx';
+import { Scanner } from './Scanner.tsx';
 
 type Attempt = { ok: boolean; hash?: string };
 
@@ -175,8 +177,10 @@ export function Details() {
     <>
       <main>
         <Leaks />
+        <Scanner />
         <Rules />
         <Worst />
+        <Flows />
         <Check />
       </main>
       <footer>
