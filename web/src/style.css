@@ -116,7 +116,7 @@ button:disabled { background: var(--soft); cursor: progress; }
 figcaption { position: absolute; left: 16px; right: 12px; top: calc(var(--line-at) + var(--line) + 20px); color: var(--ground); display: grid; gap: 6px; font-size: 15px; line-height: 1.4; transition: color 300ms; }
 .bar[data-empty='true'] figcaption { color: var(--ink); }
 .bar { container-type: size; }
-.amount { font-size: clamp(17px, 12cqi, 38px); letter-spacing: -0.03em; line-height: 1.05; font-weight: 680; }
+.amount { font-size: clamp(16px, 11cqi, 38px); letter-spacing: -0.03em; line-height: 1.05; font-weight: 680; }
 
 /* ---- Sections ---- */
 main section { padding: clamp(72px, 9vw, 136px) var(--gutter) 0; max-width: 1440px; margin: 0 auto; }
@@ -190,6 +190,11 @@ footer .wordmark { color: var(--ink); }
   .log .result a { display: inline-block; padding: 6px 0; }
   button { width: 100%; }
   form, summary { grid-template-columns: 1fr; }
+  #scan tr { display: grid; grid-template-columns: 1fr auto; }
+  #scan tr > * { padding-right: 0; }
+  #scan tbody th { width: auto; }
+  #scan .why { grid-column: 1 / -1; border-top: 0; padding-top: 0; }
+  #scan thead th:nth-child(n + 2) { display: none; }
   summary { position: relative; padding-right: 36px; }
   summary::after { position: absolute; right: 0; top: 16px; }
   .stories ol { margin-left: 0; padding-right: 0; }

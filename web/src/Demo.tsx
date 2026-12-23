@@ -127,9 +127,7 @@ export function Demo() {
         <a className="wordmark" href="#top">
           Ceiling
         </a>
-        <a href="#leaks">Why a lock is not enough</a>
         <a href="#scan">Scan an asset</a>
-        <a href="#rules">The rules</a>
         <a href="#flows">Stories</a>
         <a href="#check">Check it yourself</a>
       </nav>
