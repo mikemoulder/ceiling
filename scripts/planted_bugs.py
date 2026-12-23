@@ -206,11 +206,14 @@ BUGS = [
 ]
 
 
-def failing_tests(work: Path, target: Path) -> list[str]:
+# These try thousands of cases each, so they only run if the rest see nothing.
+SLOW = ['fuzz', 'lockstep', 'every_attack']
+
+
+def run_tests(work: Path, target: Path, *arguments: str) -> list[str]:
     env = dict(os.environ, CARGO_TARGET_DIR=str(target), CEILING_CASES='60')
-    run = subprocess.run(
-        ['cargo', 'test', '--no-fail-fast'], cwd=work, env=env, capture_output=True, text=True
-    )
+    command = ['cargo', 'test', '-p', 'ceiling', '-p', 'ceiling-core', '--lib', '--tests', '--no-fail-fast', '--']
+    run = subprocess.run([*command, *arguments], cwd=work, env=env, capture_output=True, text=True)
     output = run.stdout + run.stderr
     failed = sorted(set(re.findall(r'^test (\S+) \.\.\. FAILED', output, re.M)))
     # A build error is not a caught bug.
@@ -219,9 +222,15 @@ def failing_tests(work: Path, target: Path) -> list[str]:
     return failed
 
 
+def failing_tests(work: Path, target: Path) -> list[str]:
+    skip = [word for name in SLOW for word in ('--skip', name)]
+    return run_tests(work, target, *skip) or run_tests(work, target, *SLOW)
+
+
 def main() -> int:
     wanted = sys.argv[1] if len(sys.argv) > 1 else ''
     missed = 0
+    print(f'Planting {sum(wanted in bug[0] for bug in BUGS)} bugs, one at a time', flush=True)
     with tempfile.TemporaryDirectory() as tmp:
         work, target = Path(tmp, 'work'), Path(tmp, 'target')
         skip = shutil.ignore_patterns('node_modules', 'target', '.git', 'dist')
@@ -239,7 +248,7 @@ def main() -> int:
             failed = failing_tests(work, target)
             path.write_text(original)
             missed += not failed
-            print(f'{"caught" if failed else "MISSED"}  {name} ({len(failed)} tests)', flush=True)
+            print(f'{"caught" if failed else "MISSED"}  {name}{": " if failed else ""}{", ".join(failed[:2])}', flush=True)
     print('Every planted bug was caught' if missed == 0 else f'{missed} missed')
     return 1 if missed else 0
 
