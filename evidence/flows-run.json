@@ -1,0 +1,656 @@
+{
+  "ranAt": "2026-12-23T22:09:30.134Z",
+  "codeHash": "058825faf7d6bf80a0546501f7994eeaabb6b0c1369af2fbd0aad046c1029c61",
+  "flows": [
+    {
+      "name": "everyday",
+      "title": "Everyday minting",
+      "story": "A treasury desk issues units to customers all day, and the limit comes back by itself.",
+      "ceiling": "CDSEX7VYQDMUZGG3GXUYAJI4GJ5ZN4MCOXH7PEQOPVBAXBG3G2RUWH7H",
+      "asset": "FUND:GBBGGB5GONTIRQKYT24MSFOCNRVHWCDH33DNLVIJTG74XTMPYBLIKEIR",
+      "steps": [
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "efd5ba6e3f636f8c08b4ecacce97967593472b02cd34ca4ef06715506fd30a40"
+        },
+        {
+          "what": "Mint 600 to a customer",
+          "result": "done",
+          "hash": "53e8ada41804d9f86188bccbef7db28c3284496afb088db7614a69b2767d2afc"
+        },
+        {
+          "what": "Mint 401 more",
+          "result": "refused: OverLimit"
+        },
+        {
+          "what": "Mint the 400 that are left",
+          "result": "done",
+          "hash": "641881d7416f17c976d3ae99276b7a4abe3e05b9a8d2ad622e0e8b40e43bce70"
+        },
+        {
+          "what": "Wait until the contract says the limit is back",
+          "result": "waited"
+        },
+        {
+          "what": "Mint 1,000 again",
+          "result": "done",
+          "hash": "4f5b0506034cbc716c7b00b1bf01dfa8e365f67e01bbaf0cd9d05be6b884e212"
+        },
+        {
+          "what": "The customer holds",
+          "result": "2000"
+        }
+      ]
+    },
+    {
+      "name": "large-mint",
+      "title": "A large mint that everyone expects",
+      "story": "A new investor needs far more than the daily limit, so the mint is announced and waits.",
+      "ceiling": "CC36AIVJ7NTJX7RVMRTWCTVLM5SKRNHZ4LQISYTBRWWD6KR2SBQBQYSB",
+      "asset": "FUND:GAHTXHVYTIIF4UD4GKZ5XMOCSQXZDBXAUKCHD66X7TEYSNTT2CST5KDF",
+      "steps": [
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "87c27189caa7eaed9fbd4efef684330f3f50b7daae26a79928aa882108d13cfc"
+        },
+        {
+          "what": "Mint 5,000,000 at once",
+          "result": "refused: OverLimit"
+        },
+        {
+          "what": "Queue it instead",
+          "result": "done",
+          "hash": "ef75b9fc8f96de1270468ca25276382d6a6b7f1b3826a94cd8ffa8c948714479"
+        },
+        {
+          "what": "Try to run it early",
+          "result": "refused: TooEarly"
+        },
+        {
+          "what": "Wait for the delay to end",
+          "result": "waited"
+        },
+        {
+          "what": "No guardian objects, so anyone can run it",
+          "result": "done",
+          "hash": "71cf6ae534b69469a4bb9a516f3ee8d5ef4a36a18f346857b4b805c20d0e5208"
+        },
+        {
+          "what": "Run it a second time",
+          "result": "refused: UnknownOperation"
+        },
+        {
+          "what": "The customer holds",
+          "result": "5000000"
+        }
+      ]
+    },
+    {
+      "name": "stolen-minter",
+      "title": "A stolen minter key",
+      "story": "The key on the minting server leaks. One guardian shuts it off and the owner appoints a new one.",
+      "ceiling": "CC2QAIF3UKNUFEO7HK34OHQVYSCW3TOM5IMYSMLKBGO625FCCN4MY5YX",
+      "asset": "FUND:GCV4MHZWS3OAP3PIOGZX5ER6CHQYUFNROQEGTC23QKFRZXLTBCDTMGDS",
+      "steps": [
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "ebdc5305fd662f215cd1445a629b10c6c00527c7ffa0f1b92c48e7ef007efb4c"
+        },
+        {
+          "what": "The thief takes all this key can mint, 600",
+          "result": "done",
+          "hash": "e144c451eb289feb2d135c28c6674be1e12eee7405a3049c603e92960cbbc4e8"
+        },
+        {
+          "what": "The thief queues 1,000,000",
+          "result": "done",
+          "hash": "a76415196630fbefa36f0525ddad859659a48ce3d8b9b8ed6a5e787aef984e36"
+        },
+        {
+          "what": "One guardian revokes the key",
+          "result": "done",
+          "hash": "c60dce6b8fccceb5a7ce4d14716c3d2c260489a464ee9a8b430015119390d3fb"
+        },
+        {
+          "what": "The thief mints again",
+          "result": "refused: NotMinter"
+        },
+        {
+          "what": "The queued million is gone too",
+          "result": "refused: UnknownOperation"
+        },
+        {
+          "what": "The owner appoints a new minter",
+          "result": "done",
+          "hash": "0cfa2f6be6dc2c1532fac3fd85384a1d31df602e2ce48cca5da381cc6ea4b6db"
+        },
+        {
+          "what": "Wait for the delay to end",
+          "result": "waited"
+        },
+        {
+          "what": "The appointment takes effect",
+          "result": "done",
+          "hash": "b0b123a5b79897225bdaa4b1638b42434c89da96e9b95e38976eb05a0a0e7f31"
+        },
+        {
+          "what": "The new key mints 400",
+          "result": "done",
+          "hash": "b4d2b05b4210666238ab8f542119f25e9fd9ebfe57c164f2c9e636767da5baf6"
+        },
+        {
+          "what": "But not what the thief already used up",
+          "result": "refused: OverLimit"
+        }
+      ]
+    },
+    {
+      "name": "race",
+      "title": "A thief who races the guardians",
+      "story": "A thief queues more thefts at the exact moments the guardian and the owner act, to make their calls fail.",
+      "ceiling": "CCZQQ4QZ22VYIWQIKJOLPXXYO74GJTTJ75ZTYKR2IG2FVI7RJQJOV762",
+      "asset": "FUND:GDHPQVQCRCUBL732VN6VKOPRPI6YLG6ODG6KLMGKGD5HBQ3RR7MIJDE6",
+      "steps": [
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "b6b3a25b204b1ef8a16daf42f733ae67aaed452d107cc83e985be1b91327a4b1"
+        },
+        {
+          "what": "First, the thief queues a mint",
+          "result": "done",
+          "hash": "7b41d2da493a3669e68b8cd7a25e2793a32e3be1454080055ff4f6d0ba0de872"
+        },
+        {
+          "what": "While the owner is signing, the thief queues a mint",
+          "result": "done",
+          "hash": "5d327681e704babf21b462e5e725200dbba12b360d2f5695694955d9b657007c"
+        },
+        {
+          "what": "The owner’s change is queued all the same",
+          "result": "done",
+          "hash": "5900573b12336876050edd81694097e6b8e69ac0fc64c8b15bd75843ee4a87fe"
+        },
+        {
+          "what": "While the guardian is signing, the thief queues a mint",
+          "result": "done",
+          "hash": "4cec0498fdd39940a431a5239536fa841ef47bca1812ef01c31f572c35db6bf0"
+        },
+        {
+          "what": "The guardian revokes the key all the same",
+          "result": "done",
+          "hash": "5381957c55a76e0ec8bd197b54fb77cc4c12bde8b70a7f3fdc8198ed4a9792d2"
+        },
+        {
+          "what": "What is still queued",
+          "result": "change"
+        }
+      ]
+    },
+    {
+      "name": "stolen-owner",
+      "title": "A stolen owner key",
+      "story": "The most powerful key leaks. Guardians cancel what it queues, replace the owner and undo the damage.",
+      "ceiling": "CBAXXFHVCT4YYLDTW67XKZKMAJEJABF6CD6ZGYX5LWIHSZWIVNRMZI5O",
+      "asset": "FUND:GC6CW5UMDF3L7K7RWOVRFMVPU73ABA4WA3HOVMWETJ5D5EV5KDXNLWER",
+      "steps": [
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "a47d1f23d2fdf9e7f47c36516b892d13856995d321e356f6e6b5487dc0a8aff8"
+        },
+        {
+          "what": "The thief queues a limit of 1 billion",
+          "result": "done",
+          "hash": "ded078a92514fa7b47b25b75a0e22065cd9674c1fbe9a6ba27795f335f6e0927"
+        },
+        {
+          "what": "The thief queues taking the asset over",
+          "result": "done",
+          "hash": "cca5de57b694a41891c1db10085344034681d5a300756e249b5e78b6699e3f46"
+        },
+        {
+          "what": "Out of spite, the thief cuts the limit to 0",
+          "result": "done",
+          "hash": "fc2ed102ce0f11265ee6e470b07767f7d23811f4f673bddc57bf47209f556cac"
+        },
+        {
+          "what": "Guardian 1 cancels the raise",
+          "result": "done",
+          "hash": "84d187d4ac0229ef4917c78439d7282a642b32d9e7b2efd88d27c7f6acc68097"
+        },
+        {
+          "what": "Guardian 2 cancels the takeover",
+          "result": "done",
+          "hash": "0883623bdbcd6c3a1b7a4644f71623f3ec6ed7bd2ea8f65ac9d4f0d394248709"
+        },
+        {
+          "what": "Guardian 1 votes for a new owner",
+          "result": "done",
+          "hash": "35b302fc0c366216bec38cf81956a690f888ce7a59ae2d1c8d7ae4e7b73154a8"
+        },
+        {
+          "what": "Guardian 2 agrees, which is a majority",
+          "result": "done",
+          "hash": "899ea4213018d318f66b9896fc01d465c6abeaa2d15c76f260aba5df8d4a8532"
+        },
+        {
+          "what": "Wait for the delay to end",
+          "result": "waited"
+        },
+        {
+          "what": "The new owner takes over",
+          "result": "done",
+          "hash": "dcd692bec17975a956cd8cdbedd28858c44fe14fcdf6a38d533362c3345a309d"
+        },
+        {
+          "what": "The stolen key tries again",
+          "result": "refused: needs another signature: GBKHFPVPKJOA4Z6T2ND6ZXVFUWPBOSR7TRWBQBWI3CFNIKLDOTHAGUB6"
+        },
+        {
+          "what": "The new owner restores the limit",
+          "result": "done",
+          "hash": "b9f63a34f9d4e1542f9aaa0e6b95027cbd46a837a0561592faab50e8a958f521"
+        },
+        {
+          "what": "Wait for the delay to end",
+          "result": "waited"
+        },
+        {
+          "what": "The limit is back",
+          "result": "done",
+          "hash": "14ede313ca464c164d596d8c04c6ddcffbf5221edbb85e3ab3834732345bb329"
+        },
+        {
+          "what": "Minting goes on",
+          "result": "done",
+          "hash": "f24f48e50ec9404c787fd19f296b8b7fc51696dedcfb9dbc8184ecf534658426"
+        }
+      ]
+    },
+    {
+      "name": "rogue-guardian",
+      "title": "A guardian turns hostile",
+      "story": "One guardian blocks everything it can. It cannot block its own removal.",
+      "ceiling": "CBR3BXTYOFDMEVDABSHCUUSSAHM6JAVEOHXY26U6FHOPG5IANZMIDLIU",
+      "asset": "FUND:GC7YJDPL7WZFJIWXJF2TC43E6VWLFGN7RKT4LSC7V7MB77YXAK2236G5",
+      "steps": [
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "fe0f22079d3c66a87cd33d5fd17ea7305ae2a4cc0006ae8804db7b1b06fc4a0e"
+        },
+        {
+          "what": "The rogue guardian pauses minting",
+          "result": "done",
+          "hash": "72b9ff460ded37cd1c14e0a941a5c5c683219590ac39b9239576053fb9a4a0a7"
+        },
+        {
+          "what": "Mint 10",
+          "result": "refused: Paused"
+        },
+        {
+          "what": "It cannot pause again right away",
+          "result": "refused: PauseCooldown"
+        },
+        {
+          "what": "The owner adds a new guardian",
+          "result": "done",
+          "hash": "f22233c3657fc10d91a37939779ac073f49c968163adf23675eeea33329fdfcd"
+        },
+        {
+          "what": "The rogue objects",
+          "result": "done",
+          "hash": "39bde4e41dd36891ed89889b97b90c9c207f7d23c0438893dbcc4072f49dad0e"
+        },
+        {
+          "what": "The rogue objects. Is that enough?",
+          "result": "false"
+        },
+        {
+          "what": "Wait for the delay to end",
+          "result": "waited"
+        },
+        {
+          "what": "The new guardian joins, even during the pause",
+          "result": "done",
+          "hash": "056feaacd7e8f969ecd35ce75a80f399870b75b944f13db9cecfc096bc715fd6"
+        },
+        {
+          "what": "The owner removes the rogue",
+          "result": "done",
+          "hash": "50bea28db5590fc832c4bb176b946af76b17f0f6a89d53622ecf691a6b46a6e6"
+        },
+        {
+          "what": "The rogue objects to its own removal",
+          "result": "refused: OwnRemoval"
+        },
+        {
+          "what": "Wait for the delay to end",
+          "result": "waited"
+        },
+        {
+          "what": "The rogue is out, and its pause with it",
+          "result": "done",
+          "hash": "8fdd93558e8cd0689dd1490e48fd209ebb681c1741fd6fdebc588f6bd8a64bd7"
+        },
+        {
+          "what": "Mint 10",
+          "result": "done",
+          "hash": "ab9e0c99dba1bb28301f1046db32ecf006fafac2a6c437eefaa5281a2da8ccee"
+        }
+      ]
+    },
+    {
+      "name": "compliance",
+      "title": "Freeze and claw back",
+      "story": "A court orders an issuer to freeze a holder and take units back, without giving anyone a blank cheque.",
+      "ceiling": "CDR66GCSDJGO7LMCPMNAN4BH2XI35MBFI5CHEKQ6C2HYLSNX3WEJYOZA",
+      "asset": "FUND:GC5PWNPS2JXGGEIZE7WYBFP2TBZBPIWNGGLPQ45JFM2AFF74LFLH7JOM",
+      "steps": [
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "94e56f4a7ac012b9f320a3b95c5618e525e94c883b008b7e9fce77f101265d89"
+        },
+        {
+          "what": "Mint 1,000 to the holder",
+          "result": "done",
+          "hash": "44482c3fe1919f5e039e49bc9a8f5030e5ca19159440d8809826eed98bf44c4c"
+        },
+        {
+          "what": "Freeze the holder",
+          "result": "done",
+          "hash": "e9950b1b24f509011d100c4fd1ce6f2536dc9404be4c2d6aed1bfca96a93cd0c"
+        },
+        {
+          "what": "The holder tries to pay a shop",
+          "result": "refused: op_src_not_authorized"
+        },
+        {
+          "what": "Claw back 100, the daily limit",
+          "result": "done",
+          "hash": "9e6ffcb93837c85138dfbe9d2e15c291957dbe32cadd6f7ec1667e6e83c51831"
+        },
+        {
+          "what": "Claw back 1 more",
+          "result": "refused: OverLimit"
+        },
+        {
+          "what": "Queue a clawback of 500",
+          "result": "done",
+          "hash": "2701da27768396b724bae33deceb87439c4a31d99fb7dae16f940fe656b7c2b4"
+        },
+        {
+          "what": "Wait for the delay to end",
+          "result": "waited"
+        },
+        {
+          "what": "Nobody objects, so it runs",
+          "result": "done",
+          "hash": "efaaa19783b86a9ef37335d84e7238201da1f16ac7765c9e5ad40f73e5fca5ab"
+        },
+        {
+          "what": "Unfreeze the holder",
+          "result": "done",
+          "hash": "868fd0dbdcb37a0680f53a853facb6df652d2632ec2db49549d54e8132ad7c12"
+        },
+        {
+          "what": "The holder pays the shop",
+          "result": "done",
+          "hash": "1f177ce84c459f734b053258f75a213a30b3d9c5bbd33b99a0225394b28653c1"
+        },
+        {
+          "what": "The holder has left",
+          "result": "390"
+        }
+      ]
+    },
+    {
+      "name": "approved-holders",
+      "title": "Only approved holders",
+      "story": "A regulated fund may only be held by people the issuer has checked.",
+      "ceiling": "CAJEKIWDUN6K2RFCSC3LDJW7CHJ6EJOZB5AS5M2GDRW7RNGXYOBKRL7Q",
+      "asset": "FUND:GCBIVVQEJBMLJUUSZXWYC4F6TURWMGJO2SUF5INSVUQB5UZZ7DMTNO36",
+      "steps": [
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "2e79cc4c9210cb340e4bc8af896f28cac2ef0b7a516bcf5f37a36a5f99c48c44"
+        },
+        {
+          "what": "Mint to somebody who was not checked",
+          "result": "refused: AssetHolderFrozen"
+        },
+        {
+          "what": "Compliance approves the customer",
+          "result": "done",
+          "hash": "0889691b6965593550df58039a7bf8a681cc1f552cb1b96b539649a92605a4a2"
+        },
+        {
+          "what": "Mint 10",
+          "result": "done",
+          "hash": "7bece201fd84a78d719c13b8eb82ea5fbc6412050b9311f8fa2b665d09c475d8"
+        },
+        {
+          "what": "The customer pays somebody who was not checked",
+          "result": "refused: op_not_authorized"
+        }
+      ]
+    },
+    {
+      "name": "new-owner",
+      "title": "A planned change of owner",
+      "story": "The company moves the owner role to a new device. A wrong address cannot lock everybody out.",
+      "ceiling": "CBEORFQJNQEFAHVSWKXUU6KLAFK32AYUZHWFWYK3AGPXBEI34FUZVM7D",
+      "asset": "FUND:GA6UCR3CTLO5PBDJQOFAGWYFVPXWWC6GLGAVMI457DG6EIOH2QO5RO7L",
+      "steps": [
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "9bd688a5d9db8ffae3a99ae25896e7fa156b54bf329c1efeff267a5bce145044"
+        },
+        {
+          "what": "The owner names the next one",
+          "result": "done",
+          "hash": "c891621cbf0eb5d00de8ab19f100c1f22189e5e7e6ef038fde44257144d12886"
+        },
+        {
+          "what": "Wait for the delay to end",
+          "result": "waited"
+        },
+        {
+          "what": "It needs the new key to sign, so others cannot run it",
+          "result": "refused: needs another signature: GAMZOJOBYISSV6GMTMNNJKE6DPG7CFLTLAET42NBAPY4N5Q2AD47NS6K"
+        },
+        {
+          "what": "The new owner signs",
+          "result": "done",
+          "hash": "b93b7881496a329cd15019b32ef2439a34ad9e432a17681b13f3aeac67e3e25b"
+        },
+        {
+          "what": "The old key",
+          "result": "refused: needs another signature: GAMZOJOBYISSV6GMTMNNJKE6DPG7CFLTLAET42NBAPY4N5Q2AD47NS6K"
+        },
+        {
+          "what": "The new key",
+          "result": "done",
+          "hash": "cf6480c70b871d6a3df4b9f1d49536f42495c0aaeee9dc4c0db11b962e158633"
+        }
+      ]
+    },
+    {
+      "name": "upgrade",
+      "title": "Moving to a newer Ceiling",
+      "story": "There is no upgrade function. The asset moves to a second contract, in public, and holders notice nothing.",
+      "ceiling": "CA3Z4D5X4GT3OILZRZNFEBBRGOD2HU5Q5Q5XMRLPRHT6O6HCJBLBQLTI",
+      "asset": "FUND:GCTSHFX35BTXQOCF4MUV3K25HOTO6RTK5F6PXYANN6SO5Y5UZI34ZXWD",
+      "steps": [
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "9c9ce8bc4bbdf5dd1a9fedcf7c4f4d7e33e8bd8d1dc0b9abf9e0fc1cfe1e3f95"
+        },
+        {
+          "what": "Mint 100",
+          "result": "done",
+          "hash": "6815345626872be1977f518bb76e73d794f18888756802a4210cd69317668c4f"
+        },
+        {
+          "what": "The owner queues the move",
+          "result": "done",
+          "hash": "b04506211db9b903bcc3922a04e1e0da028698ecb81d27909747f4985341fcd1"
+        },
+        {
+          "what": "Wait for the delay to end",
+          "result": "waited"
+        },
+        {
+          "what": "The move runs",
+          "result": "done",
+          "hash": "75540b3be59b307992ab0419d4769e525eb421b5926e32c48d27d257d8e274ff"
+        },
+        {
+          "what": "The old contract can no longer mint",
+          "result": "refused: Error("
+        },
+        {
+          "what": "The new one mints 5,000",
+          "result": "done",
+          "hash": "cfffb2ed42fb0a538cb58ea52b5a92a43ab00888eef3ba2d4aabdf33f4ead3fc"
+        },
+        {
+          "what": "Ways left to mint around it",
+          "result": "0"
+        },
+        {
+          "what": "The customer holds",
+          "result": "5100"
+        }
+      ]
+    },
+    {
+      "name": "watcher",
+      "title": "Everybody is asleep",
+      "story": "At night a guardian’s watcher lets the announced change through and cancels the theft.",
+      "ceiling": "CDD3BS6XIJQFRGPEFGDRLBYSPPNFTZNQR76I2I3XVJEEOFDEWRXGUSUD",
+      "asset": "FUND:GAYAKQ36O5DLGPQYHLT3VPVDE52PAOYAKCSNQKBNFZ53J4HBPGL6BRQD",
+      "steps": [
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "2d8a06fe1644896f075e5a066212e719816626aaf495f95c1a365aafb43b0de6"
+        },
+        {
+          "what": "The owner queues a limit of 2,000",
+          "result": "done",
+          "hash": "f703e213240f6b777c7e6b63705ac15530931981b5adabc5bf1013f47277481e"
+        },
+        {
+          "what": "A thief queues 1,000,000,000",
+          "result": "done",
+          "hash": "1cd8ce64fc90d314b162d60e3f378622b2484af28371246b8111572e4b0a4c3b"
+        },
+        {
+          "what": "The watcher objects by itself",
+          "result": "cancelled"
+        },
+        {
+          "what": "The thief collects",
+          "result": "refused: UnknownOperation"
+        },
+        {
+          "what": "The announced change runs",
+          "result": "done",
+          "hash": "f6190a604571bf80273be212ff6a0d07600cd50f0d044e0210e157bdfa27c8f7"
+        },
+        {
+          "what": "Mint 1,000",
+          "result": "done",
+          "hash": "058268f11e90d74de0bbd438563af7fbffd65affa150dbb10bf54b9a3bd7f491"
+        }
+      ]
+    },
+    {
+      "name": "board",
+      "title": "A board as one guardian",
+      "story": "One guardian is a company whose board signs with two of three keys. Ceiling needs no code for that.",
+      "ceiling": "CDBSRFPCAX4R2V3PHOG7ELZT443QPBFDM4ZWYWWYGA55RKH4WQ3T75TH",
+      "asset": "FUND:GDN6GVTYYG5QDWCH5DJKPEBO5YYXPN5X7MLM6XDRFZR5L4KS56H44NV4",
+      "steps": [
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "f6334599c22ff1fe0a00202fb46215004a306a75608595a58f7dbb7f187446ce"
+        },
+        {
+          "what": "The board sets up two of three",
+          "result": "done",
+          "hash": "de39cb574e09a22adbb579b1f5767edb98e7ef5546f1d2770aa8bfb3835b5249"
+        },
+        {
+          "what": "Somebody queues 1,000,000",
+          "result": "done",
+          "hash": "394c3495005d183db031819a878be583792ff21c71ca74b16e43b35e505a6fae"
+        },
+        {
+          "what": "One board member objects alone",
+          "result": "refused: txBadAuth"
+        },
+        {
+          "what": "Two board members object",
+          "result": "done",
+          "hash": "3aed286a2773b4ca537cf7cc754c1b123c10c0c0ff0b3560bf26ac7a5fb09147"
+        },
+        {
+          "what": "The mint is gone",
+          "result": "refused: UnknownOperation"
+        }
+      ]
+    },
+    {
+      "name": "holders",
+      "title": "What holders notice",
+      "story": "People who held the asset before the switch keep paying each other, and can still redeem.",
+      "ceiling": "CDBRDW4PFLBIPQ5YBFZ5GKUPEM5Q2NDFR4HHLUFCJJM6RJIUL7S6L22W",
+      "asset": "FUND:GDKCSS3XG6HA2TDJ4M3YJTAHL2IDBRMS7O2646HZULQL5KLXMXJOEUO3",
+      "steps": [
+        {
+          "what": "Before the switch, the issuer sells 250 the old way",
+          "result": "done",
+          "hash": "eeab472fe5348fdb0dc6585a60b382bd742b109415ce65e2fc38b94182a25640"
+        },
+        {
+          "what": "Put the asset under Ceiling and lock its issuer",
+          "result": "done",
+          "hash": "f9e1ca737c490893c6e5a2081320b23c21ea98c25ef902d15fe86c64a20b43c1"
+        },
+        {
+          "what": "After the switch, the customer still holds",
+          "result": "250"
+        },
+        {
+          "what": "The customer pays a shop 50",
+          "result": "done",
+          "hash": "1e8dc356dae199bceffe5f85c09a88a80d21b8434e30d088f9859e70a919ba4f"
+        },
+        {
+          "what": "The shop redeems 50 by sending them to the locked issuer",
+          "result": "done",
+          "hash": "87c7d20cf12bd7f706cc26ff9d433f2548ed1b586c6dc2ef72ffbff39087e39a"
+        },
+        {
+          "what": "The shop holds",
+          "result": "0"
+        },
+        {
+          "what": "Units in circulation",
+          "result": "200"
+        }
+      ]
+    }
+  ]
+}
