@@ -1,4 +1,4 @@
-/** Talking to Stellar testnet. This project never connects to mainnet. */
+/** Talking to Stellar. Transactions only ever go to testnet. Mainnet can be read by the scanner. */
 import {
   Account,
   BASE_FEE,
@@ -13,9 +13,26 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 
-export const PASSPHRASE = Networks.TESTNET;
-export const horizon = new Horizon.Server('https://horizon-testnet.stellar.org');
-export const soroban = new rpc.Server('https://soroban-testnet.stellar.org');
+export interface Network {
+  passphrase: string;
+  horizon: Horizon.Server;
+  soroban: rpc.Server;
+}
+
+export const TESTNET: Network = {
+  passphrase: Networks.TESTNET,
+  horizon: new Horizon.Server('https://horizon-testnet.stellar.org'),
+  soroban: new rpc.Server('https://soroban-testnet.stellar.org'),
+};
+
+/** For reading only. Nothing in this project signs for mainnet. */
+export const MAINNET: Network = {
+  passphrase: Networks.PUBLIC,
+  horizon: new Horizon.Server('https://horizon.stellar.org'),
+  soroban: new rpc.Server('https://mainnet.sorobanrpc.com'),
+};
+
+export const { passphrase: PASSPHRASE, horizon, soroban } = TESTNET;
 
 /** Any valid address works as the source of a read. */
 const READER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
@@ -46,8 +63,8 @@ export async function fund(key: Keypair): Promise<Keypair> {
   }
 }
 
-function build(source: Account, operations: xdr.Operation[]) {
-  const builder = new TransactionBuilder(source, { fee: FEE, networkPassphrase: PASSPHRASE });
+function build(source: Account, operations: xdr.Operation[], { passphrase } = TESTNET) {
+  const builder = new TransactionBuilder(source, { fee: FEE, networkPassphrase: passphrase });
   for (const operation of operations) builder.addOperation(operation);
   return builder.setTimeout(TIMEOUT_SECS);
 }
@@ -55,7 +72,7 @@ function build(source: Account, operations: xdr.Operation[]) {
 /** Who acts and who signs. A plain key acts for its own account. */
 export type Sender = Keypair | { address: string; signers: Keypair[] };
 
-const addressOf = (from: Sender) => (from instanceof Keypair ? from.publicKey() : from.address);
+export const addressOf = (from: Sender) => (from instanceof Keypair ? from.publicKey() : from.address);
 const signersOf = (from: Sender) => (from instanceof Keypair ? [from] : from.signers);
 
 /** Pass `preimage` to sign with a hash signer instead of a key. */
@@ -80,13 +97,20 @@ export async function sendClassic(
 }
 
 /** Runs a contract call without sending it. */
-export async function simulate(contractId: string, method: string, args: xdr.ScVal[], from = READER) {
+export async function simulate(contractId: string, method: string, args: xdr.ScVal[], from = READER, network = TESTNET) {
   const call = new Contract(contractId).call(method, ...args);
-  return soroban.simulateTransaction(build(new Account(from, '0'), [call]).build());
+  return network.soroban.simulateTransaction(build(new Account(from, '0'), [call], network).build());
 }
 
-export async function read(contractId: string, method: string, args: xdr.ScVal[] = []) {
-  const result = await simulate(contractId, method, args);
+/** The clock that contracts see, in seconds since 1970. */
+export async function ledgerTime(): Promise<bigint> {
+  const { sequence } = await soroban.getLatestLedger();
+  const { ledgers } = await soroban.getLedgers({ startLedger: sequence, pagination: { limit: 1 } });
+  return BigInt(ledgers[0]!.ledgerCloseTime);
+}
+
+export async function read(contractId: string, method: string, args: xdr.ScVal[] = [], network = TESTNET) {
+  const result = await simulate(contractId, method, args, READER, network);
   if (rpc.Api.isSimulationError(result)) throw new Refused(result.error);
   return scValToNative((result as rpc.Api.SimulateTransactionSuccessResponse).result!.retval);
 }

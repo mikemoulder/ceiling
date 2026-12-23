@@ -4,7 +4,7 @@
  * are separate, so the judgement can be tested without a network.
  */
 import { Address, Asset, Contract, nativeToScVal, scValToNative } from '@stellar/stellar-sdk';
-import { horizon, PASSPHRASE, read, soroban } from './network.ts';
+import { type Network, read, TESTNET } from './network.ts';
 
 export interface Signer {
   key: string;
@@ -110,17 +110,17 @@ export function judge(s: Snapshot, trustedCode: string, token: string): MintPath
 
 // ---- Reading ---------------------------------------------------------------
 
-export async function snapshot(asset: Asset, trustedCode: string): Promise<Snapshot> {
+export async function snapshot(asset: Asset, trustedCode: string, network = TESTNET): Promise<Snapshot> {
   const issuer = asset.getIssuer()!;
-  const token = asset.contractId(PASSPHRASE);
-  const account = await horizon.loadAccount(issuer).catch((error) => {
+  const token = asset.contractId(network.passphrase);
+  const account = await network.horizon.loadAccount(issuer).catch((error) => {
     if (error?.response?.status === 404) return null;
     throw error;
   });
   const [offers, admin, allowances] = await Promise.all([
-    account ? sellOffers(asset) : [],
-    assetAdmin(token, trustedCode),
-    liveAllowances(token, issuer),
+    account ? sellOffers(asset, network) : [],
+    assetAdmin(token, trustedCode, network),
+    liveAllowances(token, issuer, network),
   ]);
   return {
     exists: account !== null,
@@ -135,7 +135,7 @@ export async function snapshot(asset: Asset, trustedCode: string): Promise<Snaps
   };
 }
 
-async function sellOffers(asset: Asset): Promise<Snapshot['offers']> {
+async function sellOffers(asset: Asset, { horizon }: Network): Promise<Snapshot['offers']> {
   const found: Snapshot['offers'] = [];
   let page = await horizon.offers().forAccount(asset.getIssuer()!).limit(200).call();
   while (page.records.length > 0) {
@@ -154,15 +154,17 @@ async function sellOffers(asset: Asset): Promise<Snapshot['offers']> {
 async function assetAdmin(
   token: string,
   trustedCode: string,
+  network: Network,
 ): Promise<Pick<Snapshot, 'admin' | 'adminCode' | 'adminToken'>> {
+  const { soroban } = network;
   const entry = await soroban.getLedgerEntries(new Contract(token).getFootprint());
   if (entry.entries.length === 0) return { admin: null, adminCode: null, adminToken: null };
-  const admin = (await read(token, 'admin')) as string;
+  const admin = (await read(token, 'admin', [], network)) as string;
   if (!admin.startsWith('C')) return { admin, adminCode: null, adminToken: null };
   const { executable } = await soroban.getContractInstance(admin);
   const code =
     executable.type === 'contractExecutableWasm' ? executable.wasmHash.toXDR('hex') : 'not wasm';
-  const adminToken = code === trustedCode ? ((await read(admin, 'status')) as { token: string }).token : null;
+  const adminToken = code === trustedCode ? ((await read(admin, 'status', [], network)) as { token: string }).token : null;
   return { admin, adminCode: code, adminToken };
 }
 
@@ -175,7 +177,9 @@ async function assetAdmin(
 async function liveAllowances(
   token: string,
   issuer: string,
+  network: Network,
 ): Promise<Pick<Snapshot, 'allowances' | 'allowanceHistoryComplete'>> {
+  const { soroban } = network;
   const from = new Address(issuer).toScVal();
   const topic = [nativeToScVal('approve', { type: 'symbol' }), from].map((v) => v.toXDR('base64'));
   const filters = [{ type: 'contract' as const, contractIds: [token], topics: [[...topic, '*', '*']] }];
@@ -195,10 +199,10 @@ async function liveAllowances(
 
   const allowances: Snapshot['allowances'] = [];
   for (const spender of spenders) {
-    const amount = (await read(token, 'allowance', [from, new Address(spender).toScVal()])) as bigint;
+    const amount = (await read(token, 'allowance', [from, new Address(spender).toScVal()], network)) as bigint;
     if (amount > 0n) allowances.push({ spender, amount });
   }
-  return { allowances, allowanceHistoryComplete: await beganAfter(issuer, start) };
+  return { allowances, allowanceHistoryComplete: await beganAfter(issuer, start, network) };
 }
 
 /** Longest life the network allows an allowance: about 180 days of ledgers. */
@@ -209,7 +213,7 @@ const MAX_ALLOWANCE_LEDGERS = 3_110_400;
  * a server returns may just be the oldest it kept, so that record must be the
  * creation itself, and the server must keep more than an allowance's lifetime.
  */
-async function beganAfter(account: string, ledger: number): Promise<boolean> {
+async function beganAfter(account: string, ledger: number, { horizon }: Network): Promise<boolean> {
   const [{ history_elder_ledger: oldestKept }, page] = await Promise.all([
     horizon.root(),
     horizon.operations().forAccount(account).order('asc').limit(1).join('transactions').call(),
