@@ -64,15 +64,16 @@ export async function buildStage(
             token,
             owner: keys.owner.publicKey(),
             guardians: [keys.guardian1, keys.guardian2, keys.guardian3].map((g) => g.publicKey()),
-            mint: { amount: DAILY_LIMIT * UNIT, window: DAY },
-            clawback: { amount: 0n, window: DAY },
+            window: DAY,
+            mint: DAILY_LIMIT * UNIT,
+            clawback: 0n,
             timing: DEMO_TIMING,
           },
-          [[keys.minter.publicKey(), { amount: DAILY_LIMIT * UNIT, window: DAY }]],
+          [[keys.minter.publicKey(), DAILY_LIMIT * UNIT]],
         ),
       ),
   ]);
-  const { paths } = await switchOver(fundB, keys.issuerB, ceiling, { onStep });
+  const { paths } = await switchOver(fundB, [keys.issuerB], ceiling, { onStep });
   return { fundA, fundB, ceiling, keys, paths };
 }
 

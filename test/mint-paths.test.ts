@@ -11,19 +11,19 @@ const master = (weight: number) => ({ key: issuer, type: 'ed25519_public_key', w
 /** An issuer that finished the switch. */
 const locked: Snapshot = {
   exists: true,
-  sequence: '1',
   signers: [master(0)],
   thresholds: { medium: 1, high: 1 },
   offers: [],
   admin: 'CCEILING',
   adminCode: TRUSTED,
+  adminToken: 'CTOKEN',
   allowances: [],
   allowanceHistoryComplete: true,
 };
 
 const verdicts = (change: Partial<Snapshot>) =>
   Object.fromEntries(
-    judge({ ...locked, ...change }, TRUSTED).filter((p) => p.verdict !== 'closed').map((p) => [p.path, p.verdict]),
+    judge({ ...locked, ...change }, TRUSTED, 'CTOKEN').filter((p) => p.verdict !== 'closed').map((p) => [p.path, p.verdict]),
   );
 
 test('a finished switch leaves nothing open', () => assert.deepEqual(verdicts({}), {}));
@@ -35,8 +35,9 @@ test('each way to mint is noticed by itself', () => {
   assert.deepEqual(verdicts({ signers: [master(1)] }), { 'issuer-keys': 'open' });
   assert.deepEqual(verdicts({ signers: [master(0), oneTime] }), { 'issuer-keys': 'open', 'one-time-signers': 'open' });
   assert.deepEqual(verdicts({ offers: [offer] }), { 'issuer-offers': 'open' });
-  assert.deepEqual(verdicts({ admin: null, adminCode: null }), { 'asset-admin': 'open' });
+  assert.deepEqual(verdicts({ admin: null, adminCode: null }), { 'asset-admin': 'unknown' });
   assert.deepEqual(verdicts({ admin: issuer, adminCode: null }), { 'asset-admin': 'open' });
+  assert.deepEqual(verdicts({ adminToken: 'COTHER' }), { 'asset-admin': 'open' });
   assert.deepEqual(verdicts({ adminCode: 'bb'.repeat(32) }), { 'asset-admin': 'unknown' });
   assert.deepEqual(verdicts({ allowances: [{ spender: 'C', amount: 1n }] }), { allowances: 'open' });
   assert.deepEqual(verdicts({ allowanceHistoryComplete: false }), { allowances: 'unknown' });
@@ -46,6 +47,18 @@ test('a low threshold for changing signers counts as minting', () => {
   const signers = [master(1)];
   assert.deepEqual(verdicts({ signers, thresholds: { medium: 5, high: 1 } }), { 'issuer-keys': 'open' });
   assert.deepEqual(verdicts({ signers, thresholds: { medium: 5, high: 5 } }), {});
+});
+
+test('a one-time signer below the threshold cannot mint', () => {
+  const signers = [master(0), { key: 'X', type: 'sha256_hash', weight: 1 }];
+  assert.deepEqual(verdicts({ signers, thresholds: { medium: 2, high: 2 } }), {});
+});
+
+test('too many offers are refused before anything is sent', () => {
+  const offers = Array.from({ length: 100 }, (_, i) => ({
+    id: String(i + 1), amount: '5', buying: Asset.native(), price: '1',
+  }));
+  assert.throws(() => lockOperations(new Asset('FUND', issuer), { ...locked, offers }), /too many offers/);
 });
 
 test('thresholds of zero do not make a keyless account open', () => {
@@ -62,8 +75,13 @@ test('the lock cancels offers, removes every extra signer and comes last', () =>
       { key: extra, type: 'ed25519_public_key', weight: 1 },
       { key: StrKey.encodePreAuthTx(hash), type: 'preauth_tx', weight: 1 },
       { key: StrKey.encodeSha256Hash(hash), type: 'sha256_hash', weight: 1 },
+      {
+        key: StrKey.encodeSignedPayload(Buffer.concat([StrKey.decodeEd25519PublicKey(extra), Buffer.from([0, 0, 0, 4, 1, 2, 3, 4])])),
+        type: 'ed25519_signed_payload',
+        weight: 1,
+      },
     ],
     offers: [{ id: '9', amount: '5', buying: Asset.native(), price: '1' }],
   });
-  assert.equal(operations.length, 5);
+  assert.equal(operations.length, 6);
 });

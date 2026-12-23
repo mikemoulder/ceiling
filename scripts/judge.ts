@@ -20,7 +20,7 @@ const stage = await buildStage(build, (what, hash) => console.log(`     ${what}$
 const { ceiling, keys, paths } = stage;
 
 // Queued now so that its delay ends while the thief is busy.
-const change = { tag: 'MintLimit', values: [{ amount: 2n * DAILY_LIMIT * UNIT, window: 86_400n }] };
+const change = { tag: 'MintLimit', values: [2n * DAILY_LIMIT * UNIT] };
 const raise = must(await ceiling.call(keys.owner, 'configure', { change }), 'queue a higher limit').value as number;
 const matureAt = Date.now() + 75_000;
 

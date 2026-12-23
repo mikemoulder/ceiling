@@ -35,8 +35,9 @@ async function deployCeiling(asset: Asset): Promise<Ceiling> {
       token: asset.contractId(PASSPHRASE),
       owner: owner.publicKey(),
       guardians: [g1, g2, g3].map((g) => g.publicKey()),
-      mint: { amount: 0n, window: DAY },
-      clawback: { amount: 0n, window: DAY },
+      window: DAY,
+      mint: 0n,
+      clawback: 0n,
       timing: { delay: 60n, min_delay: 60n, grace: 3_600n, pause: 300n, recovery: 120n },
     },
     [],
@@ -71,7 +72,23 @@ const setAdmin = Operation.invokeContractFunction({
 });
 must(await sendContract(byHand, setAdmin), 'move the admin role');
 must(await sendClassic(byHand, [Operation.setOptions({ masterWeight: 0 })]), 'lock the master key');
-const switched = await switchOver(assets[1], byTool, ceilings[1], { onStep: (what) => console.log(`  ${what}`) });
+const switched = await switchOver(assets[1], [byTool], ceilings[1], {
+  onStep: (what) => console.log(`  ${what}`),
+  // The thief also holds this issuer's key. Right after the tool has read the
+  // account, it adds a signer and a new offer, paying from its own account so
+  // that the issuer's sequence number does not move.
+  beforeSeal: async () => {
+    const source = byTool.publicKey();
+    const sneak = [
+      Operation.setOptions({ source, signer: { ed25519PublicKey: thief.publicKey(), weight: 1 } }),
+      Operation.manageSellOffer({
+        source, selling: assets[1], buying: Asset.native(), amount: '1000000', price: '0.0002',
+      }),
+    ];
+    must(await sendClassic({ address: thief.publicKey(), signers: [thief, byTool] }, sneak), 'race the tool');
+    console.log('  (thief adds a signer and an offer behind the tool\'s back)');
+  },
+});
 
 async function attack(issuer: Keypair, asset: Asset): Promise<Record<string, Outcome>> {
   const to = thief.publicKey();
@@ -95,12 +112,17 @@ async function attack(issuer: Keypair, asset: Asset): Promise<Record<string, Out
   };
 }
 
-const found = judge(await snapshot(assets[0]), build.hash).filter((p) => p.verdict !== 'closed').map((p) => p.path);
+const found = judge(await snapshot(assets[0], build.hash), build.hash, assets[0].contractId(PASSPHRASE)).filter((p) => p.verdict !== 'closed').map((p) => p.path);
 const hand = await attack(byHand, assets[0]);
-const tool = await attack(byTool, assets[1]);
-const say = (o: Outcome) => (o.ok ? 'MINTED 1,000,000' : 'refused');
-console.log(`\n${'Leftover'.padEnd(18)}${'Locked by hand'.padEnd(20)}Switched with the tool`);
-for (const name of Object.keys(hand)) console.log(`${name.padEnd(18)}${say(hand[name]!).padEnd(20)}${say(tool[name]!)}`);
+const late = Operation.payment({ destination: thief.publicKey(), asset: assets[1], amount: '1000000' });
+const tool: Record<string, Outcome> = {
+  ...(await attack(byTool, assets[1])),
+  // Only the tool faced this one. Nobody raced the lock done by hand.
+  'signer added mid-switch': await sendClassic({ address: byTool.publicKey(), signers: [thief] }, [late]),
+};
+const say = (o?: Outcome) => (!o ? 'not tried' : o.ok ? 'MINTED 1,000,000' : 'refused');
+console.log(`\n${'Leftover'.padEnd(26)}${'Locked by hand'.padEnd(20)}Switched with the tool`);
+for (const name of Object.keys(tool)) console.log(`${name.padEnd(26)}${say(hand[name]).padEnd(20)}${say(tool[name])}`);
 console.log(`\nThe scanner flags the hand-locked issuer for: ${found.join(', ')}`);
 
 const leaks = Object.entries(hand).filter(([name, o]) => name !== 'master key' && o.ok).length;

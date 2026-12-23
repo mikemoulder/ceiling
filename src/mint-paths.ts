@@ -15,17 +15,17 @@ export interface Signer {
 export interface Snapshot {
   /** False if the issuer account was merged away or never created. */
   exists: boolean;
-  /** The issuer's sequence number when it was read. */
-  sequence: string;
   signers: Signer[];
   thresholds: { medium: number; high: number };
   offers: { id: string; amount: string; buying: Asset; price: string }[];
-  /** Admin of the asset contract. Null if that contract is not deployed. */
+  /** Admin of the asset contract. Null if that contract is not live. */
   admin: string | null;
   /** Hash of the admin's code, when the admin is a contract. */
   adminCode: string | null;
+  /** The asset the admin says it manages, when it runs the trusted code. */
+  adminToken: string | null;
   allowances: { spender: string; amount: bigint }[];
-  /** False if the issuer is older than the event history that was searched. */
+  /** False unless the issuer provably began inside the history searched. */
   allowanceHistoryComplete: boolean;
 }
 
@@ -37,7 +37,7 @@ export interface MintPath {
   detail: string;
 }
 
-export function judge(s: Snapshot, trustedCode: string): MintPath[] {
+export function judge(s: Snapshot, trustedCode: string, token: string): MintPath[] {
   const live = s.signers.filter((signer) => signer.weight > 0);
   const oneTime = live.filter((signer) => signer.type !== 'ed25519_public_key');
   const weight = live.reduce((sum, signer) => sum + signer.weight, 0);
@@ -45,6 +45,7 @@ export function judge(s: Snapshot, trustedCode: string): MintPath[] {
   // one, and whoever can do that can then pay. A threshold of zero still
   // needs one signer with some weight.
   const needed = Math.max(1, Math.min(s.thresholds.medium, s.thresholds.high));
+  const reachable = weight >= needed;
 
   const paths: MintPath[] = [
     s.exists
@@ -54,16 +55,16 @@ export function judge(s: Snapshot, trustedCode: string): MintPath[] {
           verdict: 'open',
           detail: 'The account does not exist. Anyone can create it again, and its original key would then mint.',
         },
-    weight >= needed
+    reachable
       ? { path: 'issuer-keys', verdict: 'open', detail: `Keys worth ${weight} can sign and ${needed} is enough.` }
       : { path: 'issuer-keys', verdict: 'closed', detail: `Keys worth ${weight} can sign and ${needed} is needed.` },
-    oneTime.length > 0
+    oneTime.length > 0 && reachable
       ? {
           path: 'one-time-signers',
           verdict: 'open',
           detail: `${oneTime.length} pre-approved transaction or hash signer(s) survive a locked master key.`,
         }
-      : { path: 'one-time-signers', verdict: 'closed', detail: 'No pre-approved transactions or hash signers.' },
+      : { path: 'one-time-signers', verdict: 'closed', detail: 'No pre-approved transactions or hash signers can act.' },
     s.offers.length > 0
       ? {
           path: 'issuer-offers',
@@ -76,11 +77,13 @@ export function judge(s: Snapshot, trustedCode: string): MintPath[] {
   if (s.admin === null) {
     paths.push({
       path: 'asset-admin',
-      verdict: 'open',
-      detail: 'The asset contract is not deployed. Its admin will be the issuer.',
+      verdict: 'unknown',
+      detail: 'The asset contract is not live. It was never deployed, or it is archived.',
     });
   } else if (s.adminCode === null) {
     paths.push({ path: 'asset-admin', verdict: 'open', detail: `The admin is a plain account, ${s.admin}.` });
+  } else if (s.adminCode === trustedCode && s.adminToken !== token) {
+    paths.push({ path: 'asset-admin', verdict: 'open', detail: `The admin is a Ceiling for another asset, ${s.admin}.` });
   } else if (s.adminCode === trustedCode) {
     paths.push({ path: 'asset-admin', verdict: 'closed', detail: `Ceiling is the admin, ${s.admin}.` });
   } else {
@@ -107,7 +110,7 @@ export function judge(s: Snapshot, trustedCode: string): MintPath[] {
 
 // ---- Reading ---------------------------------------------------------------
 
-export async function snapshot(asset: Asset): Promise<Snapshot> {
+export async function snapshot(asset: Asset, trustedCode: string): Promise<Snapshot> {
   const issuer = asset.getIssuer()!;
   const token = asset.contractId(PASSPHRASE);
   const account = await horizon.loadAccount(issuer).catch((error) => {
@@ -116,12 +119,11 @@ export async function snapshot(asset: Asset): Promise<Snapshot> {
   });
   const [offers, admin, allowances] = await Promise.all([
     account ? sellOffers(asset) : [],
-    assetAdmin(token),
+    assetAdmin(token, trustedCode),
     liveAllowances(token, issuer),
   ]);
   return {
     exists: account !== null,
-    sequence: account?.sequenceNumber() ?? '0',
     signers: account?.signers.map(({ key, type, weight }) => ({ key, type, weight })) ?? [],
     thresholds: {
       medium: account?.thresholds.med_threshold ?? 0,
@@ -149,15 +151,19 @@ async function sellOffers(asset: Asset): Promise<Snapshot['offers']> {
 }
 
 /** Returns null only for "no such contract". Any other failure is thrown. */
-async function assetAdmin(token: string): Promise<Pick<Snapshot, 'admin' | 'adminCode'>> {
+async function assetAdmin(
+  token: string,
+  trustedCode: string,
+): Promise<Pick<Snapshot, 'admin' | 'adminCode' | 'adminToken'>> {
   const entry = await soroban.getLedgerEntries(new Contract(token).getFootprint());
-  if (entry.entries.length === 0) return { admin: null, adminCode: null };
+  if (entry.entries.length === 0) return { admin: null, adminCode: null, adminToken: null };
   const admin = (await read(token, 'admin')) as string;
-  if (!admin.startsWith('C')) return { admin, adminCode: null };
+  if (!admin.startsWith('C')) return { admin, adminCode: null, adminToken: null };
   const { executable } = await soroban.getContractInstance(admin);
   const code =
     executable.type === 'contractExecutableWasm' ? executable.wasmHash.toXDR('hex') : 'not wasm';
-  return { admin, adminCode: code };
+  const adminToken = code === trustedCode ? ((await read(admin, 'status')) as { token: string }).token : null;
+  return { admin, adminCode: code, adminToken };
 }
 
 /**
@@ -192,10 +198,30 @@ async function liveAllowances(
     const amount = (await read(token, 'allowance', [from, new Address(spender).toScVal()])) as bigint;
     if (amount > 0n) allowances.push({ spender, amount });
   }
-  const born = await horizon.transactions().forAccount(issuer).order('asc').limit(1).call();
-  const first = born.records[0]?.ledger_attr;
-  return { allowances, allowanceHistoryComplete: first !== undefined && first >= start };
+  return { allowances, allowanceHistoryComplete: await beganAfter(issuer, start) };
 }
+
+/** Longest life the network allows an allowance: about 180 days of ledgers. */
+const MAX_ALLOWANCE_LEDGERS = 3_110_400;
+
+/**
+ * True only if the account was created at or after `ledger`. The oldest record
+ * a server returns may just be the oldest it kept, so that record must be the
+ * creation itself, and the server must keep more than an allowance's lifetime.
+ */
+async function beganAfter(account: string, ledger: number): Promise<boolean> {
+  const [{ history_elder_ledger: oldestKept }, page] = await Promise.all([
+    horizon.root(),
+    horizon.operations().forAccount(account).order('asc').limit(1).join('transactions').call(),
+  ]);
+  const first = page.records[0];
+  if (first?.type !== 'create_account' || first.account !== account) return false;
+  const { ledger_attr: created } = await first.transaction();
+  return created >= ledger && oldestKept <= Math.max(GENESIS_LEDGERS, ledger - MAX_ALLOWANCE_LEDGERS);
+}
+
+/** A server whose history starts here has kept everything. */
+const GENESIS_LEDGERS = 2;
 
 /** An event cursor starts with a 64-bit id whose top half is the ledger. */
 const cursorLedger = (cursor: string) => Number(BigInt(cursor.split('-')[0]!) >> 32n);

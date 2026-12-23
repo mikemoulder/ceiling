@@ -52,20 +52,22 @@ function build(source: Account, operations: xdr.Operation[]) {
   return builder.setTimeout(TIMEOUT_SECS);
 }
 
-/**
- * Sends classic operations. Pass `source` to pin the sequence number: the
- * transaction then fails if the account did anything after it was read. Pass
- * `preimage` to sign with a hash signer instead of the key.
- */
+/** Who acts and who signs. A plain key acts for its own account. */
+export type Sender = Keypair | { address: string; signers: Keypair[] };
+
+const addressOf = (from: Sender) => (from instanceof Keypair ? from.publicKey() : from.address);
+const signersOf = (from: Sender) => (from instanceof Keypair ? [from] : from.signers);
+
+/** Pass `preimage` to sign with a hash signer instead of a key. */
 export async function sendClassic(
-  key: Keypair,
+  from: Sender,
   operations: xdr.Operation[],
-  options: { cosigners?: Keypair[]; source?: Account; preimage?: Buffer } = {},
+  options: { preimage?: Buffer } = {},
 ): Promise<Outcome> {
-  const source = options.source ?? (await horizon.loadAccount(key.publicKey()));
-  const tx = build(source as Account, operations).build();
+  const source = await horizon.loadAccount(addressOf(from));
+  const tx = build(source as unknown as Account, operations).build();
   if (options.preimage) tx.signHashX(options.preimage);
-  else tx.sign(key, ...(options.cosigners ?? []));
+  else tx.sign(...signersOf(from));
   try {
     const { hash } = await horizon.submitTransaction(tx);
     return { ok: true, hash, value: undefined };
@@ -113,15 +115,11 @@ async function submit(tx: ReturnType<ReturnType<typeof build>['build']>, signers
 }
 
 /** Simulates, then sends if the simulation passed. */
-export async function sendContract(
-  key: Keypair,
-  operation: xdr.Operation,
-  cosigners: Keypair[] = [],
-): Promise<Outcome> {
-  const tx = build(await soroban.getAccount(key.publicKey()), [operation]).build();
+export async function sendContract(from: Sender, operation: xdr.Operation): Promise<Outcome> {
+  const tx = build(await soroban.getAccount(addressOf(from)), [operation]).build();
   const simulated = await soroban.simulateTransaction(tx);
   if (rpc.Api.isSimulationError(simulated)) return { ok: false, reason: simulated.error };
-  return submit(rpc.assembleTransaction(tx, simulated).build(), [key, ...cosigners]);
+  return submit(rpc.assembleTransaction(tx, simulated).build(), signersOf(from));
 }
 
 /**

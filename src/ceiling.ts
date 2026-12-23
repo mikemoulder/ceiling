@@ -2,11 +2,6 @@
 import { Address, Contract, contract, hash, type Keypair, Operation } from '@stellar/stellar-sdk';
 import { must, type Outcome, read, sendAnyway, sendContract, soroban } from './network.ts';
 
-export interface Limit {
-  amount: bigint;
-  window: bigint;
-}
-
 export interface Timing {
   delay: bigint;
   min_delay: bigint;
@@ -20,12 +15,13 @@ export interface Setup {
   owner: string;
   guardians: string[];
   compliance?: string;
-  mint: Limit;
-  clawback: Limit;
+  window: bigint;
+  mint: bigint;
+  clawback: bigint;
   timing: Timing;
 }
 
-export interface Room extends Limit {
+export interface Room {
   limit: bigint;
   used: bigint;
   available: bigint;
@@ -36,6 +32,7 @@ export interface Status {
   in_control: boolean;
   owner: string;
   guardians: string[];
+  window: bigint;
   mint: Room;
   clawback: Room;
   timing: Timing;
@@ -60,7 +57,7 @@ export class CeilingBuild {
   }
 
   /** Uploads the code if the network does not have it yet, then deploys it. */
-  async deploy(key: Keypair, setup: Setup, minters: [string, Limit][]): Promise<Ceiling> {
+  async deploy(key: Keypair, setup: Setup, minters: [string, bigint][]): Promise<Ceiling> {
     const wasmHash = hash(this.wasm as Buffer);
     const uploaded = await soroban.getContractWasmByHash(wasmHash).then(() => true, () => false);
     if (!uploaded) must(await sendContract(key, Operation.uploadContractWasm({ wasm: this.wasm })), 'upload Ceiling');
