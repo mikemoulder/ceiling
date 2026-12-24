@@ -1,13 +1,13 @@
 {
-  "ranAt": "2026-12-24T08:50:00.776Z",
-  "package": "stellar-ceiling-0.2.0.tgz",
+  "ranAt": "2026-12-24T09:44:45.848Z",
+  "package": "stellar-ceiling-0.2.1.tgz",
   "codeHash": "dc1c503aac110e4599a633d04ef4fc3bf558f690c888333b75cad1e5b45cfcc0",
-  "asset": "EURX:GDP2MIVYTTIXV5MWOYM2GJHXROIM65PYPIFWUMNGHLOERYO24R4SJYWZ",
-  "ceiling": "CBJI4IQSZADG6QZOXFGIJA3TEUZHSND2J3CI6CJ6XWVBAWMCPSBDZOLO",
+  "asset": "EURX:GDB7V3JTJXMVKUEK7R3XIJJ4LTOMD2235YYGV3R3F6JINU4COFWNAMZZ",
+  "ceiling": "CAUEVYO3XFA3QB5EE6TTLFN6PIOEEUOTK3W4I3Q22QRR2VRTKOH53ML2",
   "steps": [
     {
       "what": "Install",
-      "result": "stellar-ceiling-0.2.0.tgz"
+      "result": "stellar-ceiling-0.2.1.tgz"
     },
     {
       "what": "Use it from TypeScript",
@@ -15,7 +15,7 @@
     },
     {
       "what": "Deploy",
-      "result": "CBJI4IQSZADG6QZOXFGIJA3TEUZHSND2J3CI6CJ6XWVBAWMCPSBDZOLO"
+      "result": "CAUEVYO3XFA3QB5EE6TTLFN6PIOEEUOTK3W4I3Q22QRR2VRTKOH53ML2"
     },
     {
       "what": "Switch to a Ceiling that the issuer owns",
