@@ -8,9 +8,9 @@
  * one. The owner sends the line over any other channel, and each guardian adds
  * it to its own file.
  */
-import type { Keypair } from '@stellar/stellar-sdk';
 import type { Ceiling, Operation } from './ceiling.ts';
 import type { Outcome } from './network.ts';
+import type { Signer } from './signers.ts';
 import { type Action, describeAction, formatDuration } from './text.ts';
 
 export type Decision =
@@ -70,7 +70,7 @@ export interface WatchOptions {
   /** Read again on every round, so approvals can be added while it runs. */
   approvals: () => Promise<Set<string>>;
   /** Without a key it only reports. */
-  guardian?: Keypair;
+  guardian?: Signer;
   /** Defaults to half of the shortest delay the contract allows. */
   margin?: bigint;
   report: (report: Report) => void | Promise<void>;
@@ -79,7 +79,7 @@ export interface WatchOptions {
 }
 
 type Watched = Pick<Ceiling, 'status' | 'pending'> & {
-  call(key: Keypair, method: string, args: Record<string, unknown>): Promise<Outcome>;
+  call(key: Signer, method: string, args: Record<string, unknown>): Promise<Outcome>;
 };
 
 export class Watcher {
@@ -135,7 +135,7 @@ export class Watcher {
     }
   }
 
-  async #object(id: number, guardian: Keypair): Promise<Outcome> {
+  async #object(id: number, guardian: Signer): Promise<Outcome> {
     try {
       return await this.#ceiling.call(guardian, 'veto', { guardian: guardian.publicKey(), id });
     } catch (error) {

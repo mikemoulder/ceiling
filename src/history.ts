@@ -1,5 +1,5 @@
 /** What has happened at one Ceiling, read from the network's own events. */
-import { rpc, scValToNative } from '@stellar/stellar-sdk';
+import { nativeToScVal, type rpc, scValToNative } from '@stellar/stellar-sdk';
 import { cursorLedger } from './mint-paths.ts';
 import { type Network, TESTNET } from './network.ts';
 import { type Change, describeAction, describeChange, formatAmount, readAction } from './text.ts';
@@ -56,3 +56,32 @@ export async function history(ceiling: string, startLedger: number, network: Net
   }
   return { found, next: page.latestLedger + 1 };
 }
+
+/** What happened to one queued operation, and since when the server remembers, in seconds since 1970. */
+export async function eventsAbout(ceiling: string, id: number, { soroban }: Network) {
+  const topic = nativeToScVal(id, { type: 'u32' }).toXDR('base64');
+  // `**` stands for any further topics.
+  const filters: rpc.Api.EventFilter[] = [{ type: 'contract', contractIds: [ceiling], topics: [['*', topic, '**']] }];
+  const { oldestLedger } = await soroban.getHealth();
+  const startLedger = oldestLedger + SPARE_LEDGERS;
+  const { ledgers } = await soroban.getLedgers({ startLedger, pagination: { limit: 1 } });
+  const events: { name: string; data: Record<string, unknown>; hash: string }[] = [];
+  let page = await soroban.getEvents({ startLedger, filters, limit: 100 });
+  for (;;) {
+    for (const event of page.events) {
+      events.push({
+        name: scValToNative(event.topic[0]!) as string,
+        data: (scValToNative(event.value) ?? {}) as Record<string, unknown>,
+        hash: event.txHash,
+      });
+    }
+    if (cursorLedger(page.cursor) >= page.latestLedger) break;
+    const next = await soroban.getEvents({ cursor: page.cursor, filters, limit: 100 });
+    if (next.cursor === page.cursor) break;
+    page = next;
+  }
+  return { events, since: Number(ledgers[0]!.ledgerCloseTime) };
+}
+
+/** The oldest ledgers are dropped while we read, so start a little after them. */
+const SPARE_LEDGERS = 50;

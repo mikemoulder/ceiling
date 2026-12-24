@@ -1,6 +1,11 @@
 /** The Ceiling contract: deploying it, calling it, and reading its answers. */
-import { Address, Contract, contract, hash, type Keypair, nativeToScVal, Operation as Op } from '@stellar/stellar-sdk';
-import { addressOf, must, type Outcome, read, sendAnyway, sendContract, type Sender, soroban } from './network.ts';
+import { Address, Contract, contract, hash, type Keypair, nativeToScVal, Operation as Op, type xdr } from '@stellar/stellar-sdk';
+import { toHex } from './bytes.ts';
+import type { Ending } from './desk.ts';
+import { eventsAbout } from './history.ts';
+import {
+  addressOf, type Attempt, ledgerTime, lookUp, must, resend, type Network, type Outcome, read, sendAnyway, sendContract, type Sender, type SendOptions, TESTNET,
+} from './network.ts';
 import { type Action, readAction } from './text.ts';
 
 export interface Timing {
@@ -89,8 +94,6 @@ export function explainAsset(outcome: Outcome): Outcome {
   return { ...outcome, reason: ASSET_ERRORS[errorCode(outcome.reason)] ?? outcome.reason };
 }
 
-const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-
 const PARALLEL_READS = 10;
 
 async function inBatches<T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
@@ -107,7 +110,7 @@ export class CeilingBuild {
   readonly hash: string;
   readonly spec: contract.Spec;
   readonly #errors: Map<number, string>;
-  #uploading: Promise<void> | undefined;
+  readonly #uploads = new Map<string, Promise<void>>();
 
   constructor(wasm: Uint8Array) {
     this.wasm = wasm;
@@ -117,31 +120,32 @@ export class CeilingBuild {
   }
 
   /** Makes sure the network has the code. Deployments at the same time share one upload. */
-  upload(from: Sender): Promise<void> {
-    this.#uploading ??= this.#upload(from).catch((error) => {
-      this.#uploading = undefined;
-      throw error;
-    });
-    return this.#uploading;
+  upload(from: Sender, network: Network = TESTNET): Promise<void> {
+    const { passphrase } = network;
+    const uploading = this.#uploads.get(passphrase) ?? this.#upload(from, network);
+    this.#uploads.set(passphrase, uploading);
+    uploading.catch(() => this.#uploads.delete(passphrase));
+    return uploading;
   }
 
-  async #upload(from: Sender): Promise<void> {
-    const present = () => soroban.getContractWasmByHash(hash(this.wasm as Buffer)).then(() => true, () => false);
+  async #upload(from: Sender, network: Network): Promise<void> {
+    const present = () => network.soroban.getContractWasmByHash(hash(this.wasm as Buffer)).then(() => true, () => false);
     if (await present()) return;
-    const outcome = await sendContract(from, Op.uploadContractWasm({ wasm: this.wasm }));
+    const outcome = await sendContract(from, Op.uploadContractWasm({ wasm: this.wasm }), { network });
     // Somebody else may have uploaded the same code in the meantime.
     if (!outcome.ok && !(await present())) must(outcome, 'upload Ceiling');
   }
 
-  async deploy(from: Sender, setup: Setup, minters: MinterSetup[]): Promise<Ceiling> {
-    await this.upload(from);
+  async deploy(from: Sender, setup: Setup, minters: MinterSetup[], network: Network = TESTNET): Promise<Ceiling> {
+    await this.upload(from, network);
     const operation = Op.createCustomContract({
       address: new Address(addressOf(from)),
       wasmHash: hash(this.wasm as Buffer),
       salt: crypto.getRandomValues(new Uint8Array(32)),
       constructorArgs: this.spec.funcArgsToScVals('__constructor', { setup, minters }),
     });
-    return new Ceiling(this, must(await sendContract(from, operation), 'deploy Ceiling').value as string);
+    const { value } = must(await sendContract(from, operation, { network }), 'deploy Ceiling');
+    return new Ceiling(this, value as string, network);
   }
 
   /** Turns `Error(Contract, #104)` into `OverLimit`. */
@@ -156,10 +160,16 @@ export class CeilingBuild {
 export class Ceiling {
   readonly build: CeilingBuild;
   readonly id: string;
+  readonly network: Network;
 
-  constructor(build: CeilingBuild, id: string) {
+  constructor(build: CeilingBuild, id: string, network: Network = TESTNET) {
     this.build = build;
     this.id = id;
+    this.network = network;
+  }
+
+  #read(method: string, args: xdr.ScVal[] = []) {
+    return read(this.id, method, args, this.network);
   }
 
   /** `from` must hold the role the call needs. */
@@ -167,25 +177,26 @@ export class Ceiling {
     from: Sender,
     method: string,
     args: Record<string, unknown>,
-    beforeSending?: () => Promise<unknown>,
+    options: Omit<SendOptions, 'network'> = {},
   ): Promise<Outcome> {
     const values = this.build.spec.funcArgsToScVals(method, args);
-    return this.build.explain(await sendContract(from, new Contract(this.id).call(method, ...values), beforeSending));
+    const operation = new Contract(this.id).call(method, ...values);
+    return this.build.explain(await sendContract(from, operation, { ...options, network: this.network }));
   }
 
   /** Puts a refused call on the ledger. `allowed` are arguments that would pass. */
   async force(key: Keypair, method: string, args: Record<string, unknown>, allowed: Record<string, unknown>) {
     const { spec } = this.build;
     const real = spec.funcArgsToScVals(method, args);
-    return this.build.explain(await sendAnyway(key, this.id, method, real, spec.funcArgsToScVals(method, allowed)));
+    return this.build.explain(await sendAnyway(key, this.id, method, real, spec.funcArgsToScVals(method, allowed), this.network));
   }
 
   async status(): Promise<Status> {
-    return (await read(this.id, 'status')) as Status;
+    return (await this.#read('status')) as Status;
   }
 
   async operation(id: number): Promise<Operation | null> {
-    const found = await read(this.id, 'operation', [nativeToScVal(id, { type: 'u32' })]);
+    const found = await this.#read('operation', [nativeToScVal(id, { type: 'u32' })]);
     return found ? { ...found, action: readAction(found.action) } : null;
   }
 
@@ -193,7 +204,7 @@ export class Ceiling {
   async pending(): Promise<Map<number, Operation>> {
     const u32 = (value: number) => nativeToScVal(value, { type: 'u32' });
     const lanes = Array.from({ length: (await this.status()).lanes }, (_, lane) => lane);
-    const open = await inBatches(lanes, async (lane) => (await read(this.id, 'open', [u32(lane)])) as number[]);
+    const open = await inBatches(lanes, async (lane) => (await this.#read('open', [u32(lane)])) as number[]);
     const operations = await inBatches(open.flat(), async (id) => [id, await this.operation(id)] as const);
     // One can be cancelled between the two reads.
     return new Map(operations.filter((entry): entry is [number, Operation] => entry[1] !== null));
@@ -201,17 +212,43 @@ export class Ceiling {
 
   /** What a minter can still mint now, or null if it is not a minter. */
   async minterRoom(minter: string): Promise<Room | null> {
-    return ((await read(this.id, 'minter_room', [new Address(minter).toScVal()])) as Room | undefined) ?? null;
+    return ((await this.#read('minter_room', [new Address(minter).toScVal()])) as Room | undefined) ?? null;
   }
 
   /** The only address a minter may mint to, or null if it is free. */
   async pinnedTo(minter: string): Promise<string | null> {
-    return ((await read(this.id, 'pinned_to', [new Address(minter).toScVal()])) as string | undefined) ?? null;
+    return ((await this.#read('pinned_to', [new Address(minter).toScVal()])) as string | undefined) ?? null;
+  }
+
+  /** The network's clock, in seconds since 1970. */
+  now(): Promise<bigint> {
+    return ledgerTime(this.network);
+  }
+
+  resend(attempt: Attempt) {
+    return resend(attempt, this.network);
+  }
+
+  /** What became of a transaction, with the contract's own names for errors. */
+  async lookUp(attempt: Attempt) {
+    const fate = await lookUp(attempt, this.network);
+    if (fate.state !== 'failed') return fate;
+    const { reason } = this.build.explain({ ok: false, reason: fate.reason }) as { reason: string };
+    return { ...fate, reason };
+  }
+
+  /** How an operation ended that is no longer open. `queuedAt` is in seconds since 1970. */
+  async ending(id: number, queuedAt: number): Promise<Ending> {
+    const { events, since } = await eventsAbout(this.id, id, this.network);
+    const executed = events.find(({ name }) => name === 'executed');
+    if (executed) return { state: 'executed', hash: executed.hash };
+    if (events.some(({ name, data }) => name === 'vetoed' && data.cancelled)) return { state: 'cancelled' };
+    return { state: since <= queuedAt ? 'unknown' : 'forgotten' };
   }
 
   /** When `amount` will fit, in seconds since 1970. Null if it never will. */
   async mintableAt(minter: string, amount: bigint): Promise<bigint | null> {
     const args = [new Address(minter).toScVal(), nativeToScVal(amount, { type: 'i128' })];
-    return ((await read(this.id, 'mintable_at', args)) as bigint | undefined) ?? null;
+    return ((await this.#read('mintable_at', args)) as bigint | undefined) ?? null;
   }
 }

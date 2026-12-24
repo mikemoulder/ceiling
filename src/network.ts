@@ -1,18 +1,21 @@
-/** Talking to Stellar. Transactions only ever go to testnet. Mainnet can be read by the scanner. */
+/** Talking to Stellar. Mainnet can be read, but nothing is ever sent there. */
 import {
   Account,
   Address,
   BASE_FEE,
   Contract,
   Horizon,
-  Keypair,
+  type Keypair,
   Networks,
   Operation,
   rpc,
   scValToNative,
+  type Transaction,
   TransactionBuilder,
   xdr,
 } from '@stellar/stellar-sdk';
+import { toHex } from './bytes.ts';
+import { patienceOf, signAll, type Signer } from './signers.ts';
 
 /** The public servers are overloaded or being restarted, which passes. */
 function isPassing(error: unknown): boolean {
@@ -63,18 +66,33 @@ export interface Network {
   soroban: rpc.Server;
 }
 
-export const TESTNET: Network = {
-  passphrase: Networks.TESTNET,
-  horizon: new Horizon.Server('https://horizon-testnet.stellar.org'),
-  soroban: new PatientServer('https://soroban-testnet.stellar.org'),
-};
+/** A network reached through servers of your own choice. */
+export function connect(passphrase: string, { horizon, rpc }: { horizon: string; rpc: string }): Network {
+  // Plain http is for a server on this machine.
+  const allowHttp = [horizon, rpc].every((url) => ['localhost', '127.0.0.1'].includes(new URL(url).hostname));
+  return {
+    passphrase,
+    horizon: new Horizon.Server(horizon, { allowHttp }),
+    soroban: new PatientServer(rpc, { allowHttp }),
+  };
+}
 
-/** For reading only. Nothing in this project signs for mainnet. */
-export const MAINNET: Network = {
-  passphrase: Networks.PUBLIC,
-  horizon: new Horizon.Server('https://horizon.stellar.org'),
-  soroban: new PatientServer('https://mainnet.sorobanrpc.com'),
-};
+/** The public servers, which are often busy. */
+export const TESTNET = connect(Networks.TESTNET, {
+  horizon: 'https://horizon-testnet.stellar.org',
+  rpc: 'https://soroban-testnet.stellar.org',
+});
+
+/** For reading only. */
+export const MAINNET = connect(Networks.PUBLIC, {
+  horizon: 'https://horizon.stellar.org',
+  rpc: 'https://mainnet.sorobanrpc.com',
+});
+
+/** Ceiling has had no outside audit, so it must not hold real money yet. */
+function refuseMainnet({ passphrase }: Network) {
+  if (passphrase === Networks.PUBLIC) throw new Refused('Ceiling is not audited yet, so it does not send anything to mainnet');
+}
 
 export const { passphrase: PASSPHRASE, horizon, soroban } = TESTNET;
 
@@ -85,8 +103,11 @@ const TIMEOUT_SECS = 60;
 
 export type Outcome =
   | { ok: true; hash: string; value: unknown }
-  /** `hash` is set when the network recorded the failure on the ledger. */
-  | { ok: false; hash?: string; reason: string };
+  /**
+   * `hash` is set when the network recorded the failure on the ledger.
+   * `undecided` means that the transaction may still go through.
+   */
+  | { ok: false; hash?: string; reason: string; undecided?: true };
 
 export class Refused extends Error {}
 
@@ -110,7 +131,7 @@ const isFunded = (address: string) => soroban.getAccount(address).then(() => tru
  * with an error, and then refuses because the account exists. So after a
  * failure the ledger decides whether it worked.
  */
-export async function fund(key: Keypair): Promise<Keypair> {
+export async function fund<K extends Signer>(key: K): Promise<K> {
   for (let attempt = 1; ; attempt++) {
     const reply = await fetch(`https://friendbot.stellar.org?addr=${key.publicKey()}`);
     if (reply.ok || (await isFunded(key.publicKey()))) return key;
@@ -119,28 +140,52 @@ export async function fund(key: Keypair): Promise<Keypair> {
   }
 }
 
-function build(source: Account, operations: xdr.Operation[], { passphrase } = TESTNET) {
+function build(source: Account, operations: xdr.Operation[], { passphrase }: Network, validFor = TIMEOUT_SECS) {
   const builder = new TransactionBuilder(source, { fee: FEE, networkPassphrase: passphrase });
   for (const operation of operations) builder.addOperation(operation);
-  return builder.setTimeout(TIMEOUT_SECS);
+  return builder.setTimeout(validFor);
 }
 
-/** Who acts and who signs. A plain key acts for its own account. */
-export type Sender = Keypair | { address: string; signers: Keypair[] };
+/** Who acts and who signs. A signer alone acts for its own account. */
+export type Sender = Signer | { address: string; signers: Signer[] };
 
-export const addressOf = (from: Sender) => (from instanceof Keypair ? from.publicKey() : from.address);
-const signersOf = (from: Sender) => (from instanceof Keypair ? [from] : from.signers);
+export const addressOf = (from: Sender) => ('signers' in from ? from.address : from.publicKey());
+const signersOf = (from: Sender) => ('signers' in from ? from.signers : [from]);
+const validFor = (from: Sender) => Math.max(TIMEOUT_SECS, patienceOf(signersOf(from)));
+
+/** A signed transaction. It can go through between these two times, in seconds since 1970, and never later. */
+export interface Attempt {
+  hash: string;
+  /** The transaction itself, in base64. Not a secret: all it can do is what was signed, once. */
+  signed: string;
+  validFrom: number;
+  validUntil: number;
+}
+
+export interface SendOptions {
+  network?: Network;
+  /**
+   * Runs after signing and before sending, once for every transaction. Write
+   * the attempt down here, and a crash can never leave you guessing: `lookUp`
+   * says later what became of it.
+   */
+  onSend?: (attempt: Attempt) => unknown;
+  /** Lets a test act between the dry run and the real one. */
+  beforeSending?: () => Promise<unknown>;
+}
 
 /** Pass `preimage` to sign with a hash signer instead of a key. */
 export async function sendClassic(
   from: Sender,
   operations: xdr.Operation[],
-  options: { preimage?: Buffer } = {},
+  { preimage, network = TESTNET }: { preimage?: Buffer; network?: Network } = {},
 ): Promise<Outcome> {
+  refuseMainnet(network);
+  const { horizon } = network;
   const source = await horizon.loadAccount(addressOf(from));
-  const tx = build(source as unknown as Account, operations).build();
-  if (options.preimage) tx.signHashX(options.preimage);
-  else tx.sign(...signersOf(from));
+  const tx = build(source as unknown as Account, operations, network, validFor(from)).build();
+  if (preimage) tx.signHashX(preimage);
+  else await signAll(tx, signersOf(from));
   try {
     const { hash } = await horizon.submitTransaction(tx);
     return { ok: true, hash, value: undefined };
@@ -159,7 +204,7 @@ export async function simulate(contractId: string, method: string, args: xdr.ScV
 }
 
 /** The clock that contracts see, in seconds since 1970. */
-export async function ledgerTime(): Promise<bigint> {
+export async function ledgerTime({ soroban }: Network = TESTNET): Promise<bigint> {
   const { sequence } = await soroban.getLatestLedger();
   const { ledgers } = await soroban.getLedgers({ startLedger: sequence, pagination: { limit: 1 } });
   return BigInt(ledgers[0]!.ledgerCloseTime);
@@ -183,15 +228,67 @@ function contractError(done: rpc.Api.GetTransactionResponse): string | undefined
   return undefined;
 }
 
-async function submit(tx: ReturnType<ReturnType<typeof build>['build']>, signers: Keypair[]): Promise<Outcome> {
-  tx.sign(...signers);
+async function submit(
+  tx: Transaction,
+  signers: Signer[],
+  { soroban }: Network,
+  onSend?: SendOptions['onSend'],
+): Promise<Outcome> {
+  await signAll(tx, signers);
+  const validUntil = Number(tx.timeBounds!.maxTime);
+  const hash = toHex(tx.hash());
+  await onSend?.({ hash, signed: tx.toXDR(), validFrom: Math.floor(Date.now() / 1_000), validUntil });
   const sent = await soroban.sendTransaction(tx);
   if (sent.status === 'ERROR') return { ok: false, reason: sent.errorResult?.result.type ?? 'rejected' };
+  // The server did not take it, and nobody else has it.
+  if (sent.status === 'TRY_AGAIN_LATER') return { ok: false, reason: sent.status };
   const done = await soroban.pollTransaction(sent.hash, { attempts: 40 });
   if (done.status === rpc.Api.GetTransactionStatus.SUCCESS) {
     return { ok: true, hash: sent.hash, value: done.returnValue && scValToNative(done.returnValue) };
   }
+  if (done.status === rpc.Api.GetTransactionStatus.NOT_FOUND) {
+    return { ok: false, hash: sent.hash, reason: 'The network has not said yet whether it went through', undecided: true };
+  }
   return { ok: false, hash: sent.hash, reason: contractError(done) ?? done.status };
+}
+
+/**
+ * Sends an attempt once more. However often that happens, the network takes it
+ * at most once. The answer says little, for example that the sequence number is
+ * used, perhaps by this very transaction. So ask `lookUp` instead.
+ */
+export async function resend({ signed }: Attempt, network: Network = TESTNET): Promise<void> {
+  refuseMainnet(network);
+  await network.soroban.sendTransaction(TransactionBuilder.fromXDR(signed, network.passphrase));
+}
+
+/** What became of an attempt. */
+export type Fate =
+  | { state: 'succeeded'; hash: string; value: unknown }
+  /** It is on the ledger and changed nothing. */
+  | { state: 'failed'; reason: string }
+  /** It ran out of time and can never go through. Safe to try again. */
+  | { state: 'never' }
+  /** It may still go through. Ask again later. */
+  | { state: 'undecided' }
+  /** The server no longer keeps the ledgers that would tell. */
+  | { state: 'forgotten' };
+
+/** Server and own clock may differ by this much. */
+const CLOCK_SLACK_SECS = 60;
+
+export async function lookUp({ hash, validFrom, validUntil }: Omit<Attempt, 'signed'>, network: Network = TESTNET): Promise<Fate> {
+  const found = await network.soroban.getTransaction(hash);
+  if (found.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+    return { state: 'succeeded', hash, value: found.returnValue && scValToNative(found.returnValue) };
+  }
+  if (found.status === rpc.Api.GetTransactionStatus.FAILED) {
+    return { state: 'failed', reason: contractError(found) ?? found.status };
+  }
+  // Both times come from the server that did not find it, so a server that lags cannot mislead us.
+  if (Number(found.latestLedgerCloseTime) <= validUntil) return { state: 'undecided' };
+  if (Number(found.oldestLedgerCloseTime) > validFrom - CLOCK_SLACK_SECS) return { state: 'forgotten' };
+  return { state: 'never' };
 }
 
 /**
@@ -208,13 +305,12 @@ export async function withFreshSequence(attempt: () => Promise<Outcome>, waits =
   return attempt();
 }
 
-/** Simulates, then sends if the simulation passed. `beforeSending` lets a test act in between. */
-export async function sendContract(
-  from: Sender,
-  operation: xdr.Operation,
-  beforeSending?: () => Promise<unknown>,
-): Promise<Outcome> {
-  const fresh = async () => build(await soroban.getAccount(addressOf(from)), [operation]).build();
+/** Simulates, then sends if the simulation passed. */
+export async function sendContract(from: Sender, operation: xdr.Operation, options: SendOptions = {}): Promise<Outcome> {
+  const { network = TESTNET, onSend, beforeSending } = options;
+  refuseMainnet(network);
+  const { soroban } = network;
+  const fresh = async () => build(await soroban.getAccount(addressOf(from)), [operation], network, validFor(from)).build();
   const simulated = await soroban.simulateTransaction(await fresh());
   if (rpc.Api.isSimulationError(simulated)) return { ok: false, reason: simulated.error };
   // The sender's own approval comes with the transaction. Nobody else's does.
@@ -227,7 +323,9 @@ export async function sendContract(
     return { ok: false, reason: `needs another signature: ${who.join(', ')}` };
   }
   await beforeSending?.();
-  return withFreshSequence(async () => submit(rpc.assembleTransaction(await fresh(), simulated).build(), signersOf(from)));
+  return withFreshSequence(async () =>
+    submit(rpc.assembleTransaction(await fresh(), simulated).build(), signersOf(from), network, onSend),
+  );
 }
 
 /**
@@ -242,11 +340,14 @@ export async function sendAnyway(
   method: string,
   args: xdr.ScVal[],
   allowed: xdr.ScVal[],
+  network: Network = TESTNET,
 ): Promise<Outcome> {
+  refuseMainnet(network);
+  const { soroban } = network;
   const contract = new Contract(contractId);
   const account = await soroban.getAccount(key.publicKey());
   const sequence = account.sequenceNumber();
-  const probe = await soroban.simulateTransaction(build(account, [contract.call(method, ...allowed)]).build());
+  const probe = await soroban.simulateTransaction(build(account, [contract.call(method, ...allowed)], network).build());
   if (rpc.Api.isSimulationError(probe)) return { ok: false, reason: probe.error };
 
   const auth = [
@@ -265,8 +366,8 @@ export async function sendAnyway(
     }),
   ];
   const operation = Operation.invokeContractFunction({ contract: contractId, function: method, args, auth });
-  const tx = build(new Account(key.publicKey(), sequence), [operation])
+  const tx = build(new Account(key.publicKey(), sequence), [operation], network)
     .setSorobanData(probe.transactionData.build())
     .build();
-  return submit(tx, [key]);
+  return submit(tx, [key], network);
 }

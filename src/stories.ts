@@ -6,7 +6,7 @@
 import { Asset, AuthClawbackEnabledFlag, AuthRequiredFlag, AuthRevocableFlag, type AuthFlag, Keypair, Operation } from '@stellar/stellar-sdk';
 import type { Ceiling, CeilingBuild, Setup } from './ceiling.ts';
 import { judge, snapshot } from './mint-paths.ts';
-import { fund, horizon, ledgerTime, must, type Outcome, PASSPHRASE, type Sender, sendClassic, sendContract } from './network.ts';
+import { addressOf, fund, horizon, ledgerTime, must, type Outcome, PASSPHRASE, type Sender, sendClassic, sendContract } from './network.ts';
 import { switchOver } from './switch.ts';
 import type { Tape } from './tape.ts';
 import { type Change, parseAmount } from './text.ts';
@@ -55,7 +55,7 @@ export class Fund {
 
   /** Calls that only take the caller, or the caller and one more value. */
   guardian(method: 'pause' | 'unpause' | 'veto' | 'revoke_minter' | 'vote_recovery', from: Sender, more: object = {}) {
-    const guardian = from instanceof Keypair ? from.publicKey() : from.address;
+    const guardian = addressOf(from);
     return this.ceiling.call(from, method, { guardian, ...more });
   }
 
@@ -204,10 +204,14 @@ export const STORIES: Story[] = [
         void (await tape.works(`${when}, the thief queues a mint`, f.requestMint('1000000')));
       await theft('First')();
       const raise: Change = { tag: 'MintLimit', values: [parseAmount('2000')] };
-      const change = f.ceiling.call(f.keys.owner, 'configure', { change: raise }, theft('While the owner is signing'));
+      const change = f.ceiling.call(f.keys.owner, 'configure', { change: raise }, {
+        beforeSending: theft('While the owner is signing'),
+      });
       await tape.works('The owner’s change is queued all the same', change);
       const args = { guardian: f.address('guardian1'), minter: f.address('minter') };
-      const revoke = f.ceiling.call(f.keys.guardian1, 'revoke_minter', args, theft('While the guardian is signing'));
+      const revoke = f.ceiling.call(f.keys.guardian1, 'revoke_minter', args, {
+        beforeSending: theft('While the guardian is signing'),
+      });
       await tape.works('The guardian revokes the key all the same', revoke);
       const left = [...(await f.ceiling.pending()).values()].map(({ action }) => action.kind);
       tape.equal('What is still queued', left, ['change']);

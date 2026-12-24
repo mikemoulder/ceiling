@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Keypair } from '@stellar/stellar-sdk';
-import { asError, fund, type Outcome, patiently, soroban, withFreshSequence } from '../src/network.ts';
+import { asError, fund, lookUp, type Network, type Outcome, patiently, soroban, withFreshSequence } from '../src/network.ts';
 
 const busy = { code: -32004, message: 'preflight queue full; retry later' };
 
@@ -73,5 +73,20 @@ test('only an out-of-date sequence number is sent again', async () => {
     let count = 0;
     assert.equal(await withFreshSequence(async () => outcomes[count++]!, [1, 1]), expected);
     assert.equal(count, sent);
+  }
+});
+
+test('an attempt is only given up once the same server is past its expiry and remembers its start', async () => {
+  const attempt = { hash: 'h', signed: '', validFrom: 1_000, validUntil: 1_060 };
+  const cases: [object, string][] = [
+    [{ status: 'SUCCESS' }, 'succeeded'],
+    [{ status: 'FAILED' }, 'failed'],
+    [{ status: 'NOT_FOUND', latestLedgerCloseTime: '1060', oldestLedgerCloseTime: '0' }, 'undecided'],
+    [{ status: 'NOT_FOUND', latestLedgerCloseTime: '1061', oldestLedgerCloseTime: '0' }, 'never'],
+    [{ status: 'NOT_FOUND', latestLedgerCloseTime: '9000', oldestLedgerCloseTime: '1000' }, 'forgotten'],
+  ];
+  for (const [reply, state] of cases) {
+    const network = { soroban: { getTransaction: async () => reply } } as unknown as Network;
+    assert.equal((await lookUp(attempt, network)).state, state);
   }
 });
