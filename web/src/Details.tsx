@@ -1,6 +1,7 @@
 import judge from '../../evidence/judge-run.json';
 import traps from '../../evidence/traps-run.json';
 import { txLink } from '../../src/network.ts';
+import { Flows } from './Flows.tsx';
 import { Monitor } from './Monitor.tsx';
 import { Stories } from './Stories.tsx';
 import { Scanner } from './Scanner.tsx';
@@ -187,6 +188,7 @@ export function Details() {
         <Rules />
         <Worst />
         <Stories />
+        <Flows />
 
         <Check />
       </main>
