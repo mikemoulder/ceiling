@@ -1,0 +1,14 @@
+{
+  "ranAt": "2026-12-24T09:38:28.236Z",
+  "ledger": 66162732,
+  "assets": 1000,
+  "issuers": 699,
+  "totals": {
+    "one-key": 501,
+    "several-keys": 53,
+    "contract": 3,
+    "offers": 2,
+    "nobody": 433,
+    "gone": 8
+  }
+}
