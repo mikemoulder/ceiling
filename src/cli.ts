@@ -304,7 +304,7 @@ export const COMMANDS: Record<string, Command> = {
     usage: 'scan CODE:ISSUER [--mainnet]', help: 'List every way new units of an asset can be created', words: 1,
     async run([text], options) {
       const [asset, network] = [assetFrom(text), options.mainnet ? MAINNET : networkFrom()];
-      const paths = judge(await snapshot(asset, build.hash, network), build.hash, asset.contractId(network.passphrase));
+      const paths = judge(await snapshot(asset, build.hash, network), build.hash, asset.contractId(network.passphrase), asset.getIssuer()!);
       for (const path of paths) say(`${path.verdict.padEnd(8)}${path.path}: ${path.detail}`);
       if (paths.some((path) => path.verdict !== 'closed')) process.exitCode = 1;
     },

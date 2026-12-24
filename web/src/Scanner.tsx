@@ -48,7 +48,7 @@ export function Scanner() {
       setResult({ phase: 'busy' });
       const network = mainnet ? MAINNET : TESTNET;
       const found = await snapshot(asset, judge.codeHash, network);
-      const paths = judgePaths(found, judge.codeHash, asset.contractId(network.passphrase));
+      const paths = judgePaths(found, judge.codeHash, asset.contractId(network.passphrase), asset.getIssuer()!);
       // Only an issuer that can still sign has something left to lock.
       const unlocked = paths.some(({ path, verdict }) => path === 'issuer-keys' && verdict === 'open');
       const findings = unlocked ? review(asset, await issuerFacts(asset, network), found) : [];

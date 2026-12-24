@@ -161,7 +161,7 @@ export async function switchOver(
   done('Lock the issuer account for good', must(await sendClassic(sealed, lockOperations(asset, now), { network }), 'lock'));
 
   const after = await snapshot(asset, trusted, network);
-  const paths = judge(after, trusted, token);
+  const paths = judge(after, trusted, token, issuer.address);
   const open = paths.filter(
     ({ path, verdict }) =>
       verdict === 'open' || (verdict === 'unknown' && !(path === 'allowances' && acceptUnknownAllowances)),

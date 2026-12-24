@@ -12,11 +12,15 @@ export interface Signer {
   weight: number;
 }
 
-export interface Snapshot {
-  /** False if the issuer account was merged away or never created. */
-  exists: boolean;
+/** What decides who can sign for an account. */
+export interface Signing {
   signers: Signer[];
   thresholds: { medium: number; high: number };
+}
+
+export interface Snapshot extends Signing {
+  /** False if the issuer account was merged away or never created. */
+  exists: boolean;
   offers: { id: string; amount: string; buying: Asset; price: string }[];
   /** Admin of the asset contract. Null if that contract is not live. */
   admin: string | null;
@@ -24,6 +28,8 @@ export interface Snapshot {
   adminCode: string | null;
   /** The asset the admin says it manages, when it runs the trusted code. */
   adminToken: string | null;
+  /** Set when the admin is an account of its own. Null if that account is gone. */
+  adminAccount: Signing | null;
   allowances: { spender: string; amount: bigint }[];
   /** False unless the issuer provably began inside the history searched. */
   allowanceHistoryComplete: boolean;
@@ -37,15 +43,22 @@ export interface MintPath {
   detail: string;
 }
 
-export function judge(s: Snapshot, trustedCode: string, token: string): MintPath[] {
-  const live = s.signers.filter((signer) => signer.weight > 0);
-  const oneTime = live.filter((signer) => signer.type !== 'ed25519_public_key');
+/**
+ * How much weight can sign for an account, and how much is enough to mint.
+ * Payments need the medium threshold. Changing the signers needs the high
+ * one, and whoever can do that can then pay. A threshold of zero still needs
+ * one signer with some weight.
+ */
+export function reach({ signers, thresholds }: Signing) {
+  const live = signers.filter((signer) => signer.weight > 0);
   const weight = live.reduce((sum, signer) => sum + signer.weight, 0);
-  // Payments need the medium threshold. Changing the signers needs the high
-  // one, and whoever can do that can then pay. A threshold of zero still
-  // needs one signer with some weight.
-  const needed = Math.max(1, Math.min(s.thresholds.medium, s.thresholds.high));
-  const reachable = weight >= needed;
+  const needed = Math.max(1, Math.min(thresholds.medium, thresholds.high));
+  return { live, weight, needed, canSign: weight >= needed };
+}
+
+export function judge(s: Snapshot, trustedCode: string, token: string, issuer: string): MintPath[] {
+  const { live, weight, needed, canSign: reachable } = reach(s);
+  const oneTime = live.filter((signer) => signer.type !== 'ed25519_public_key');
 
   const paths: MintPath[] = [
     s.exists
@@ -81,7 +94,7 @@ export function judge(s: Snapshot, trustedCode: string, token: string): MintPath
       detail: 'The asset contract is not live. It was never deployed, or it is archived.',
     });
   } else if (s.adminCode === null) {
-    paths.push({ path: 'asset-admin', verdict: 'open', detail: `The admin is a plain account, ${s.admin}.` });
+    paths.push({ path: 'asset-admin', ...accountAdmin(s, s.admin, issuer) });
   } else if (s.adminCode === trustedCode && s.adminToken !== token) {
     paths.push({ path: 'asset-admin', verdict: 'open', detail: `The admin is a Ceiling for another asset, ${s.admin}.` });
   } else if (s.adminCode === trustedCode) {
@@ -108,15 +121,26 @@ export function judge(s: Snapshot, trustedCode: string, token: string): MintPath
   return paths;
 }
 
+/** An admin that is an account can mint only as long as somebody can sign for it. */
+function accountAdmin(s: Snapshot, admin: string, issuer: string): Omit<MintPath, 'path'> {
+  if (admin === issuer) {
+    if (!s.exists) return { verdict: 'open', detail: 'The admin is the issuer, whose account anyone can create again.' };
+    return reach(s).canSign
+      ? { verdict: 'open', detail: 'The admin is the issuer itself, and its keys can sign.' }
+      : { verdict: 'closed', detail: 'The admin is the issuer itself, and no key can sign for it.' };
+  }
+  if (!s.adminAccount) return { verdict: 'open', detail: `The admin account ${admin} is gone. Its first key could create it again.` };
+  return reach(s.adminAccount).canSign
+    ? { verdict: 'open', detail: `The admin is a plain account, ${admin}.` }
+    : { verdict: 'closed', detail: `The admin is an account that no key can sign for, ${admin}.` };
+}
+
 // ---- Reading ---------------------------------------------------------------
 
 export async function snapshot(asset: Asset, trustedCode: string, network = TESTNET): Promise<Snapshot> {
   const issuer = asset.getIssuer()!;
   const token = asset.contractId(network.passphrase);
-  const account = await network.horizon.loadAccount(issuer).catch((error) => {
-    if (error?.response?.status === 404) return null;
-    throw error;
-  });
+  const account = await signing(issuer, network);
   const [offers, admin, allowances] = await Promise.all([
     account ? sellOffers(asset, network) : [],
     assetAdmin(token, trustedCode, network),
@@ -124,18 +148,30 @@ export async function snapshot(asset: Asset, trustedCode: string, network = TEST
   ]);
   return {
     exists: account !== null,
-    signers: account?.signers.map(({ key, type, weight }) => ({ key, type, weight })) ?? [],
-    thresholds: {
-      medium: account?.thresholds.med_threshold ?? 0,
-      high: account?.thresholds.high_threshold ?? 0,
-    },
+    signers: account?.signers ?? [],
+    thresholds: account?.thresholds ?? { medium: 0, high: 0 },
     offers,
     ...admin,
+    adminAccount: admin.admin?.startsWith('G') && admin.admin !== issuer ? await signing(admin.admin, network) : null,
     ...allowances,
   };
 }
 
-async function sellOffers(asset: Asset, { horizon }: Network): Promise<Snapshot['offers']> {
+/** Who can sign for an account. Null if there is no such account. */
+export async function signing(address: string, { horizon }: Network): Promise<Signing | null> {
+  try {
+    const { signers, thresholds } = await horizon.loadAccount(address);
+    return {
+      signers: signers.map(({ key, type, weight }) => ({ key, type, weight })),
+      thresholds: { medium: thresholds.med_threshold, high: thresholds.high_threshold },
+    };
+  } catch (error) {
+    if ((error as { response?: { status?: number } })?.response?.status === 404) return null;
+    throw error;
+  }
+}
+
+export async function sellOffers(asset: Asset, { horizon }: Network): Promise<Snapshot['offers']> {
   const found: Snapshot['offers'] = [];
   let page = await horizon.offers().forAccount(asset.getIssuer()!).limit(200).call();
   while (page.records.length > 0) {

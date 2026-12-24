@@ -330,7 +330,7 @@ export const STORIES: Story[] = [
       await tape.refused('The old contract can no longer mint', f.mint('1'), 'Error(');
       await tape.works('The new one mints 5,000', f.mint('5000', undefined, undefined, next));
       const token = f.asset.contractId(PASSPHRASE);
-      const paths = judge(await snapshot(f.asset, build.hash), build.hash, token);
+      const paths = judge(await snapshot(f.asset, build.hash), build.hash, token, f.asset.getIssuer()!);
       tape.equal('Ways left to mint around it', paths.filter((p) => p.verdict !== 'closed').length, 0);
       tape.equal('The customer holds', await f.balance('customer'), '5100');
       return { ceiling: next.id, asset: `${f.asset}` };

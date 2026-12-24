@@ -17,13 +17,14 @@ const locked: Snapshot = {
   admin: 'CCEILING',
   adminCode: TRUSTED,
   adminToken: 'CTOKEN',
+  adminAccount: null,
   allowances: [],
   allowanceHistoryComplete: true,
 };
 
 const verdicts = (change: Partial<Snapshot>) =>
   Object.fromEntries(
-    judge({ ...locked, ...change }, TRUSTED, 'CTOKEN').filter((p) => p.verdict !== 'closed').map((p) => [p.path, p.verdict]),
+    judge({ ...locked, ...change }, TRUSTED, 'CTOKEN', issuer).filter((p) => p.verdict !== 'closed').map((p) => [p.path, p.verdict]),
   );
 
 test('a finished switch leaves nothing open', () => assert.deepEqual(verdicts({}), {}));
@@ -36,11 +37,27 @@ test('each way to mint is noticed by itself', () => {
   assert.deepEqual(verdicts({ signers: [master(0), oneTime] }), { 'issuer-keys': 'open', 'one-time-signers': 'open' });
   assert.deepEqual(verdicts({ offers: [offer] }), { 'issuer-offers': 'open' });
   assert.deepEqual(verdicts({ admin: null, adminCode: null }), { 'asset-admin': 'unknown' });
-  assert.deepEqual(verdicts({ admin: issuer, adminCode: null }), { 'asset-admin': 'open' });
   assert.deepEqual(verdicts({ adminToken: 'COTHER' }), { 'asset-admin': 'open' });
   assert.deepEqual(verdicts({ adminCode: 'bb'.repeat(32) }), { 'asset-admin': 'unknown' });
   assert.deepEqual(verdicts({ allowances: [{ spender: 'C', amount: 1n }] }), { allowances: 'open' });
   assert.deepEqual(verdicts({ allowanceHistoryComplete: false }), { allowances: 'unknown' });
+});
+
+test('an admin that is an account counts only while somebody can sign for it', () => {
+  const byIssuer = { admin: issuer, adminCode: null, adminToken: null };
+  assert.deepEqual(verdicts(byIssuer), {}, 'a locked issuer that is still its own admin');
+  assert.deepEqual(verdicts({ ...byIssuer, signers: [master(1)] }), { 'issuer-keys': 'open', 'asset-admin': 'open' });
+  assert.deepEqual(verdicts({ ...byIssuer, exists: false, signers: [] }), { 'issuer-account': 'open', 'asset-admin': 'open' });
+
+  const other = Keypair.random().publicKey();
+  const account = (weight: number) => ({
+    signers: [{ key: other, type: 'ed25519_public_key', weight }],
+    thresholds: { medium: 1, high: 1 },
+  });
+  const byOther = { admin: other, adminCode: null, adminToken: null };
+  assert.deepEqual(verdicts({ ...byOther, adminAccount: account(1) }), { 'asset-admin': 'open' });
+  assert.deepEqual(verdicts({ ...byOther, adminAccount: account(0) }), {});
+  assert.deepEqual(verdicts({ ...byOther, adminAccount: null }), { 'asset-admin': 'open' }, 'gone, so it can come back');
 });
 
 test('a low threshold for changing signers counts as minting', () => {

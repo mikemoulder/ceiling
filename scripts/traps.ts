@@ -112,7 +112,7 @@ async function attack(issuer: Keypair, asset: Asset): Promise<Record<string, Out
   };
 }
 
-const found = judge(await snapshot(assets[0], build.hash), build.hash, assets[0].contractId(PASSPHRASE)).filter((p) => p.verdict !== 'closed').map((p) => p.path);
+const found = judge(await snapshot(assets[0], build.hash), build.hash, assets[0].contractId(PASSPHRASE), assets[0].getIssuer()!).filter((p) => p.verdict !== 'closed').map((p) => p.path);
 const hand = await attack(byHand, assets[0]);
 const late = Operation.payment({ destination: thief.publicKey(), asset: assets[1], amount: '1000000' });
 const tool: Record<string, Outcome> = {
