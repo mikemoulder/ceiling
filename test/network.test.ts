@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Keypair } from '@stellar/stellar-sdk';
-import { asError, fund, patiently, soroban } from '../src/network.ts';
+import { asError, fund, type Outcome, patiently, soroban, withFreshSequence } from '../src/network.ts';
 
 const busy = { code: -32004, message: 'preflight queue full; retry later' };
 
@@ -56,4 +56,22 @@ test('a faucet that pays but answers with an error has still paid', async (t) =>
   });
   assert.equal(await fund(key), key);
   assert.equal(replies.length, 3);
+});
+
+test('only an out-of-date sequence number is sent again', async () => {
+  const stale: Outcome = { ok: false, reason: 'txBadSeq' };
+  const done: Outcome = { ok: true, hash: 'h', value: undefined };
+  const refused: Outcome = { ok: false, hash: 'h', reason: 'Error(Contract, #104)' };
+  const cases: [Outcome[], Outcome, number][] = [
+    [[stale, stale, done], done, 3],
+    [[stale, refused, done], refused, 2],
+    [[refused, done], refused, 1],
+    [[done, done], done, 1],
+    [[stale, stale, stale, done], stale, 3],
+  ];
+  for (const [outcomes, expected, sent] of cases) {
+    let count = 0;
+    assert.equal(await withFreshSequence(async () => outcomes[count++]!, [1, 1]), expected);
+    assert.equal(count, sent);
+  }
 });

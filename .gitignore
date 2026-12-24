@@ -10,3 +10,6 @@ test_snapshots/
 !README.md
 !/docs/*.md
 __pycache__/
+
+# What an unfinished run of the flows has so far
+evidence/*.partial.json

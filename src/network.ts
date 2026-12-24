@@ -194,14 +194,28 @@ async function submit(tx: ReturnType<ReturnType<typeof build>['build']>, signers
   return { ok: false, hash: sent.hash, reason: contractError(done) ?? done.status };
 }
 
+/**
+ * Builds and sends again if the sequence number was out of date, which happens
+ * when a server lags behind the others. The network never ran such a
+ * transaction, so nothing can happen twice.
+ */
+export async function withFreshSequence(attempt: () => Promise<Outcome>, waits = [2_000, 4_000, 8_000]): Promise<Outcome> {
+  for (const wait of waits) {
+    const outcome = await attempt();
+    if (outcome.ok || outcome.reason !== 'txBadSeq') return outcome;
+    await new Promise((done) => setTimeout(done, wait));
+  }
+  return attempt();
+}
+
 /** Simulates, then sends if the simulation passed. `beforeSending` lets a test act in between. */
 export async function sendContract(
   from: Sender,
   operation: xdr.Operation,
   beforeSending?: () => Promise<unknown>,
 ): Promise<Outcome> {
-  const tx = build(await soroban.getAccount(addressOf(from)), [operation]).build();
-  const simulated = await soroban.simulateTransaction(tx);
+  const fresh = async () => build(await soroban.getAccount(addressOf(from)), [operation]).build();
+  const simulated = await soroban.simulateTransaction(await fresh());
   if (rpc.Api.isSimulationError(simulated)) return { ok: false, reason: simulated.error };
   // The sender's own approval comes with the transaction. Nobody else's does.
   const others = (simulated.result?.auth ?? []).filter((a) => a.credentials.type !== 'sorobanCredentialsSourceAccount');
@@ -213,7 +227,7 @@ export async function sendContract(
     return { ok: false, reason: `needs another signature: ${who.join(', ')}` };
   }
   await beforeSending?.();
-  return submit(rpc.assembleTransaction(tx, simulated).build(), signersOf(from));
+  return withFreshSequence(async () => submit(rpc.assembleTransaction(await fresh(), simulated).build(), signersOf(from)));
 }
 
 /**
