@@ -16,7 +16,7 @@ kills it in the middle of a mint. The recorded run is in
 ## 1. Install
 
 ```sh
-npm install https://github.com/mikemoulder/ceiling/releases/download/v0.2.0/stellar-ceiling-0.2.0.tgz
+npm install https://github.com/mikemoulder/ceiling/releases/download/v0.2.1/stellar-ceiling-0.2.1.tgz
 npx ceiling help
 ```
 

@@ -1,6 +1,7 @@
 import recorded from '../../evidence/judge-run.json';
 import { DAILY_LIMIT } from '../../src/demo.ts';
 import { type Outcome, txLink } from '../../src/network.ts';
+import { REPOSITORY } from './links.ts';
 import { type Line, MOVES, type Run, useRun } from './useRun.ts';
 
 const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -133,7 +134,10 @@ export function Demo() {
         <a href="#watch">Watch</a>
         <a href="#scan">Scan</a>
         <a href="#stories">Stories</a>
-        <a href="#check">Check it yourself</a>
+        <a href="#integrate">Integrate</a>
+        <a className="source" href={REPOSITORY} target="_blank" rel="noreferrer">
+          GitHub
+        </a>
       </nav>
       <div className="line" aria-hidden="true">
         <span>Daily limit {number.format(LIMIT)}</span>

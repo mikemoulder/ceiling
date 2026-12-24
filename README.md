@@ -6,12 +6,21 @@ Ceiling limits how much of a Stellar asset can be created, even by someone who
 holds the issuer's keys. It works on assets that are already live. Holders keep
 the same asset, the same issuer address and the same balances.
 
+**[Try it in the browser](https://ceiling-202.pages.dev)** (testnet, no wallet) ·
+[Integrate it](docs/integrate.md) · [Check it](#how-to-run)
+
 ![Fund A has shot through the daily limit line, Fund B stops at it](docs/ceiling.png)
 
 ## The problem
 
 On Stellar, whoever can sign for an asset's issuer can create any amount of it
 in one transaction.
+
+That one signature is common. On 24 December 2026 we read the 1,000 best-rated
+assets on mainnet, by StellarExpert's public rating: **for 501 of them a single key on the ledger is enough.**
+Another 53 need several keys, and 438 have a locked issuer. `npm run survey`
+counts again in under a minute, and only reads. One key can still be split
+between people or kept in hardware, which the ledger does not show.
 
 The same weakness has already cost holders elsewhere. In May 2026 one stolen key
 was enough to [create about $13.5 million of unbacked StablR
@@ -23,15 +32,17 @@ harder. They do not make it smaller.
 Ceiling is for the teams that issue stablecoins and tokenised funds on Stellar
 and answer for what happens when a key leaks.
 
-## See it happen
+## How to run
 
 ```sh
+git clone https://github.com/mikemoulder/ceiling
+cd ceiling
 npm install
 npm run judge
 ```
 
-You need Node 22.12 or newer. No wallet, no Rust, no API key. In about three
-minutes this creates two identical funds on testnet, moves one under Ceiling,
+You need Node 22.12 or newer. No wallet, no Rust, no API key, no settings. In two
+to three minutes this creates two identical funds on testnet, moves one under Ceiling,
 steals the issuer and minter keys, and tries to print a billion units of each.
 Each step prints a link to its transaction. A refused call normally never
 reaches the ledger, so the biggest one is forced onto it for you to look up.
@@ -98,7 +109,26 @@ npm run traps
 | A signer added while the tool runs | not tried | refused |
 
 `npm run scan -- CODE:ISSUER` lists these paths for any testnet asset. Add
-`--mainnet` to read a mainnet one. The site has the same scanner.
+`--mainnet` to read a mainnet one. The site has the same scanner. Leftovers are
+rare but real: 2 of the 438 locked issuers in our survey still have an open offer
+that creates units. That may be on purpose, so we do not name them.
+
+## What was there before
+
+Handing an asset to a contract is not our idea. Stellar built the admin role for
+it, and these are good places to start. We checked their code on 24 December 2026.
+
+| | Stellar's [mint-lock example](https://github.com/stellar/soroban-examples/tree/main/mint-lock) | OpenZeppelin's [SAC admin modules](https://docs.openzeppelin.com/stellar-contracts/tokens/fungible/sac-admin-generic) | Ceiling |
+| --- | --- | --- | --- |
+| What it is | An example | A library, with examples | A contract, its tools and a guide |
+| Limit on minting | Per fixed period, so two fit around a reset | You write it. Their example keeps one total per operator | Any 24 hours |
+| Who can skip the limit | Its admin | Up to you | Nobody. More has to wait in public |
+| Raising a limit | At once | Up to you | Waits, and one guardian can cancel it |
+| Moving a live asset | Not covered | Not covered | Finds and closes what is left over, then locks the issuer |
+
+So the new part is not a limit. It is that the holder of the most powerful key
+cannot get around it, and that a live asset can be moved there without leaving a
+way back.
 
 ## 344 usage flows
 
@@ -235,6 +265,7 @@ recorded in [evidence/integration-run.json](evidence/integration-run.json).
 | [src/watch.ts](src/watch.ts) | The guardian's watcher |
 | [src/desk.ts](src/desk.ts) | The mint desk, which never mints an order twice |
 | [src/preview.ts](src/preview.ts) | What locking an issuer would make final |
+| [src/survey.ts](src/survey.ts) | How many keys guard the best-known mainnet assets |
 | [flows](flows) | The 344 usage flows, in plain text |
 | [src/stories.ts](src/stories.ts) | The thirteen stories |
 

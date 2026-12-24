@@ -1,6 +1,6 @@
 {
   "name": "stellar-ceiling",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A limit on how much of a Stellar asset can be created, even by whoever holds the issuer keys",
   "private": true,
   "license": "Apache-2.0",

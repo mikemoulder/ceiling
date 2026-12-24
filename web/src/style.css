@@ -50,7 +50,7 @@ nav {
   font-size: 15px;
   z-index: 3;
 }
-nav a:not(.wordmark) { text-decoration: none; color: var(--soft); }
+nav a:not(.wordmark) { text-decoration: none; color: var(--soft); white-space: nowrap; }
 nav a:hover { text-decoration: underline; color: var(--ink); }
 .line {
   position: absolute;
@@ -179,6 +179,22 @@ button.link:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; 
 .problem { margin-top: 24px; color: var(--bad-text); font-weight: 600; }
 .why { overflow-wrap: anywhere; }
 
+/* The one place where a tone, not a length, tells the parts apart. */
+.share { display: flex; gap: 3px; height: 96px; margin-top: 44px; }
+.share span { min-width: 4px; }
+.share .one { background: var(--ink); }
+.share .several { background: #66727a; }
+.share .locked { background: #b7c0c5; }
+.share .gone { background: none; box-shadow: inset 0 0 0 1px var(--soft); }
+.legend, .path { grid-template-columns: repeat(4, 1fr); gap: 24px clamp(20px, 3vw, 48px); margin-top: 28px; }
+.legend dt { font-size: clamp(28px, 2.6vw, 38px); letter-spacing: -0.03em; line-height: 1.1; padding-top: 12px; border-top: 6px solid; }
+.legend .several { border-color: #66727a; }
+.legend .locked { border-color: #b7c0c5; }
+.legend .gone { border-top: 1px solid var(--soft); padding-top: 17px; }
+.legend dd, .path dd { margin: 4px 0 0; font-size: 15px; }
+.path { margin-top: 44px; }
+.path > div { border-top: 2px solid var(--ink); padding-top: 16px; }
+
 .stories { margin-top: 40px; border-top: 2px solid var(--ink); }
 .stories details { border-bottom: 1px solid var(--rule); }
 summary { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr) 20px; gap: 6px 32px; padding: 18px 0; cursor: pointer; list-style: none; }
@@ -196,17 +212,21 @@ summary:hover strong { text-decoration: underline; text-underline-offset: 4px; }
 footer { display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: baseline; margin-top: clamp(80px, 10vw, 144px); padding: 28px var(--gutter); border-top: var(--line) solid var(--ink); font-size: 15px; color: var(--soft); }
 footer .wordmark { color: var(--ink); }
 
+/* The menu has to fit beside the bars. */
+@media (max-width: 1080px) { nav { gap: 18px; } nav a[href='#stories'] { display: none; } }
 @media (max-width: 860px) {
   :root { --line-at: 210px; }
   .hero { grid-template-columns: 1fr; padding: 0; min-height: 0; }
   .bars { grid-row: 1; height: 400px; margin: 0 var(--gutter); }
   .line { z-index: 0; }
   .pitch { padding: 32px var(--gutter) 40px; background: var(--ground); border-top: 1px solid var(--ink); }
-  nav a:not(.wordmark) { display: none; }
+  nav a:not(.wordmark, .source) { display: none; }
+  nav .source { margin-left: auto; padding: 10px 0; }
   nav { height: 60px; inset: 0 0 auto; padding: 0 var(--gutter); background: var(--ground); }
   figcaption { left: 12px; }
   .line span { display: none; }
   .split { grid-template-columns: 1fr; }
+  .legend, .path { grid-template-columns: 1fr 1fr; }
   .log li { grid-template-columns: 1fr; }
   .log .result { text-align: left; }
   .log .result a { display: inline-block; padding: 6px 0; }

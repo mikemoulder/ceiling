@@ -5,6 +5,8 @@ import { Flows } from './Flows.tsx';
 import { Monitor } from './Monitor.tsx';
 import { Stories } from './Stories.tsx';
 import { Scanner } from './Scanner.tsx';
+import { Survey } from './Survey.tsx';
+import { GUIDE, REPOSITORY } from './links.ts';
 
 type Attempt = { ok: boolean; hash?: string };
 
@@ -148,6 +150,36 @@ function Worst() {
   );
 }
 
+const STEPS = [
+  ['Preview', 'See what locking your issuer would make final. This only reads, on mainnet too.'],
+  ['Set the rules', 'Name the owner, minters and guardians, the daily limit and the delay. Keys can stay in your vault.'],
+  ['Switch', 'One command moves the admin role, closes every leftover and locks the issuer. Holders do nothing.'],
+  ['Mint from your server', 'The mint desk creates the units for each order once, even if it crashes halfway.'],
+] as const;
+
+function Integrate() {
+  return (
+    <section id="integrate">
+      <h2>For teams with a live asset</h2>
+      <p className="lead">
+        Four steps on testnet, with an installable package and a sample issuer server.{' '}
+        <a href={GUIDE} target="_blank" rel="noreferrer">
+          Read the integration guide
+        </a>
+        .
+      </p>
+      <dl className="path">
+        {STEPS.map(([name, what]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{what}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 function Check() {
   return (
     <section id="check">
@@ -156,7 +188,7 @@ function Check() {
         <div>
           <p className="lead">One command builds both funds on testnet, runs every theft above and prints each transaction.</p>
           <pre>
-            <code>{'npm install\nnpm run judge'}</code>
+            <code>{`git clone ${REPOSITORY}\ncd ceiling\nnpm install\nnpm run judge`}</code>
           </pre>
           <p className="note">
             Recorded contract:{' '}
@@ -182,6 +214,7 @@ export function Details() {
   return (
     <>
       <main>
+        <Survey />
         <Monitor />
         <Leaks />
         <Scanner />
@@ -189,11 +222,17 @@ export function Details() {
         <Worst />
         <Stories />
         <Flows />
-
+        <Integrate />
         <Check />
       </main>
       <footer>
         <span className="wordmark">Ceiling</span>
+        <a href={REPOSITORY} target="_blank" rel="noreferrer">
+          Source on GitHub
+        </a>
+        <a href={GUIDE} target="_blank" rel="noreferrer">
+          Integration guide
+        </a>
         <span>Open source, Apache-2.0. Built for Stellar Hacks: Full Orbit.</span>
       </footer>
     </>
