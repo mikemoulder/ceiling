@@ -2,7 +2,7 @@
 import { writeFileSync } from 'node:fs';
 import { ACTS, buildStage, DAILY_LIMIT, holdings, UNIT } from '../src/demo.ts';
 import { must, type Outcome, txLink } from '../src/network.ts';
-import { build } from './build.ts';
+import { build } from '../src/build.ts';
 
 const steps: { label: string; result: string; hash?: string }[] = [];
 let failures = 0;

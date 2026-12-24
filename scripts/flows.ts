@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { Keypair } from '@stellar/stellar-sdk';
 import { type Flow, parseFlows, playFlow, type Played } from '../src/flows.ts';
 import { asError, fund } from '../src/network.ts';
-import { build } from './build.ts';
+import { build } from '../src/build.ts';
 
 const AT_ONCE = Number(process.env.AT_ONCE ?? 8);
 /** What one bank account from the faucet can pay for. */

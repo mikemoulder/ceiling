@@ -31,7 +31,7 @@ async function run(...args: string[]) {
 
 test('the npm script reaches the command line', async () => {
   const code = await new Promise((done) =>
-    execFile(process.execPath, ['--import', 'tsx', 'scripts/ceiling.ts', 'mnt'], (error) => done(error?.code)),
+    execFile(process.execPath, ['--import', 'tsx', 'src/bin.ts', 'mnt'], (error) => done(error?.code)),
   );
   assert.equal(code, 2);
 });
@@ -50,6 +50,8 @@ test('mistakes are explained without a stack trace', async () => {
     [['status'], /--ceiling/],
     [['status', '--ceiling', G], /--ceiling/],
     [['pause', '--ceiling', C], /--key/],
+    [['pause', '--ceiling', C], /--signer/],
+    [['switch', 'FUND', '--ceiling', C], /CODE:ISSUER/],
     [['set', 'mint-limit', 'lots', '--ceiling', C], /not an amount/],
     [['scan', 'FUND'], /CODE:ISSUER/],
     [['pause', '--ceiling', C, '--key', join(dir, 'none')], /ENOENT/],
@@ -102,4 +104,19 @@ test('the example setup is complete once addresses are filled in', async () => {
   assert.equal(setup.timing.fresh, 604_800n);
   assert.ok(setup.auditor);
   assert.throws(() => readSetup(example, () => ''), /not a/);
+});
+
+test('a signing program that is missing is a refusal without a stack trace', async () => {
+  const { code, err } = await run('pause', '--ceiling', C, '--signer', join(dir, 'no-vault'));
+  assert.equal(code, 1);
+  assert.match(err, /ENOENT/);
+});
+
+test('one own server without the other is a mistake', async () => {
+  process.env.CEILING_RPC = 'https://rpc.example.com';
+  try {
+    assert.match((await run('status', '--ceiling', C)).err, /both CEILING_RPC and CEILING_HORIZON/);
+  } finally {
+    delete process.env.CEILING_RPC;
+  }
 });

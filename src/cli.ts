@@ -1,12 +1,15 @@
 /** The command line, for every role. `npm run ceiling -- help` lists it. */
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { Asset, Keypair, StrKey } from '@stellar/stellar-sdk';
-import { build } from '../scripts/build.ts';
+import { Asset, Keypair, Networks, StrKey } from '@stellar/stellar-sdk';
+import { build } from './build.ts';
 import { Ceiling, type MinterSetup, type Operation, type Setup } from './ceiling.ts';
 import { history } from './history.ts';
 import { judge, snapshot } from './mint-paths.ts';
-import { fund, ledgerTime, MAINNET, must, type Outcome, Refused, soroban, TESTNET, txLink } from './network.ts';
+import { connect, fund, MAINNET, must, type Network, type Outcome, Refused, TESTNET, txLink } from './network.ts';
+import { type Finding, preview } from './preview.ts';
+import { programSigner } from './program-signer.ts';
+import { type Signer, SigningFailed } from './signers.ts';
 import { switchOver } from './switch.ts';
 import {
   BadInput,
@@ -21,6 +24,7 @@ import { approvalLine, objectionsNeeded, parseApprovals, type Report, Watcher } 
 
 const OPTIONS = {
   key: { type: 'string', multiple: true },
+  signer: { type: 'string', multiple: true },
   ceiling: { type: 'string' },
   approvals: { type: 'string' },
   every: { type: 'string' },
@@ -28,7 +32,9 @@ const OPTIONS = {
   veto: { type: 'boolean' },
   once: { type: 'boolean' },
   mainnet: { type: 'boolean' },
+  confirm: { type: 'boolean' },
   'accept-unknown-allowances': { type: 'boolean' },
+  'accept-other-assets': { type: 'boolean' },
 } as const;
 
 type Options = ReturnType<typeof parse>['values'];
@@ -38,10 +44,14 @@ const say = (text: string) => console.log(text);
 
 // ---- What commands need ----------------------------------------------------
 
-async function keysFrom(options: Options): Promise<Keypair[]> {
-  const files = options.key ?? (process.env.CEILING_KEY ? [process.env.CEILING_KEY] : []);
-  if (files.length === 0) throw new BadInput('Give a key file with --key, or set CEILING_KEY to its path');
-  return Promise.all(
+/** Key files, and programs that sign with a key kept elsewhere. */
+async function keysFrom(options: Options): Promise<Signer[]> {
+  const programs = options.signer ?? [];
+  const files = options.key ?? (process.env.CEILING_KEY && programs.length === 0 ? [process.env.CEILING_KEY] : []);
+  if (files.length + programs.length === 0) {
+    throw new BadInput('Give a key file with --key or a signing program with --signer, or set CEILING_KEY to a file');
+  }
+  const keys = await Promise.all(
     files.map(async (file) => {
       if (StrKey.isValidEd25519SecretSeed(file)) throw new BadInput('Give the path of a key file, never the key itself');
       const secret = (await readFile(file, 'utf8')).trim();
@@ -49,14 +59,23 @@ async function keysFrom(options: Options): Promise<Keypair[]> {
       return Keypair.fromSecret(secret);
     }),
   );
+  return [...keys, ...(await Promise.all(programs.map((program) => programSigner([program]))))];
 }
 
 const keyFrom = async (options: Options) => (await keysFrom(options))[0]!;
 
+/** Testnet, through servers of your own if you name them. */
+function networkFrom(): Network {
+  const { CEILING_RPC: rpc, CEILING_HORIZON: horizon } = process.env;
+  if (!rpc && !horizon) return TESTNET;
+  if (!rpc || !horizon) throw new BadInput('Set both CEILING_RPC and CEILING_HORIZON, or neither');
+  return connect(Networks.TESTNET, { rpc, horizon });
+}
+
 function ceilingFrom(options: Options): Ceiling {
   const id = options.ceiling ?? process.env.CEILING_ID;
   if (!id || !StrKey.isValidContract(id)) throw new BadInput('Give the contract with --ceiling C…, or set CEILING_ID');
-  return new Ceiling(build, id);
+  return new Ceiling(build, id, networkFrom());
 }
 
 function assetFrom(text = ''): Asset {
@@ -83,6 +102,34 @@ async function queued(ceiling: Ceiling, outcome: Outcome) {
   const operation = (await ceiling.operation(value))!;
   finish(outcome, `Queued. It can run from ${local(operation.ready_at)} to ${local(operation.expires_at)}`);
   say(`Send this line to the guardians:\n${approvalLine(value, operation)}`);
+}
+
+const LEVELS: [Finding['level'], string][] = [
+  ['blocks', 'Stops the switch'],
+  ['accept', 'Stops the switch unless you accept it'],
+  ['check', 'Worth a look'],
+  ['forever', 'What the lock makes final'],
+];
+
+/** Prints everything the switch would do. Returns whether it would go through. */
+async function showPreview(asset: Asset, options: Options, network: Network, ceiling?: Ceiling): Promise<boolean> {
+  const { before, findings } = await preview(asset, build.hash, network, ceiling);
+  for (const [level, title] of LEVELS) {
+    const lines = findings.filter((finding) => finding.level === level);
+    if (lines.length > 0) say(`${title}\n${lines.map(({ text }) => `  - ${text}`).join('\n')}\n`);
+  }
+  const signers = before.signers.filter(({ weight }) => weight > 0).length;
+  say('What it would do');
+  if (before.admin?.startsWith('C') && before.admin === ceiling?.id) say('  - The admin role has already moved to this Ceiling');
+  else say(`  - Hand the admin role to ${ceiling?.id ?? 'a Ceiling, once you have deployed one'}`);
+  if (before.allowances.length > 0) say(`  - Revoke ${before.allowances.length} allowance(s)`);
+  if (before.offers.length > 0) say(`  - Cancel ${before.offers.length} offer(s) that sell new units`);
+  say(`  - Remove ${signers} key(s), so that nobody can ever sign for the issuer again`);
+  const accepted: Record<string, boolean | undefined> = {
+    allowances: options['accept-unknown-allowances'],
+    'other-asset': options['accept-other-assets'],
+  };
+  return !findings.some(({ level, code }) => level === 'blocks' || (level === 'accept' && !accepted[code]));
 }
 
 // ---- Setup files -----------------------------------------------------------
@@ -214,7 +261,7 @@ export const COMMANDS: Record<string, Command> = {
     usage: 'pending', help: 'What is queued, and when it can run', words: 0,
     async run(_, options) {
       const ceiling = ceilingFrom(options);
-      const [open, now, { guardians }] = await Promise.all([ceiling.pending(), ledgerTime(), ceiling.status()]);
+      const [open, now, { guardians }] = await Promise.all([ceiling.pending(), ceiling.now(), ceiling.status()]);
       const live = [...open].filter(([, op]: [number, Operation]) => now <= op.expires_at);
       if (live.length === 0) say('Nothing is queued');
       for (const [id, op] of live) {
@@ -226,9 +273,10 @@ export const COMMANDS: Record<string, Command> = {
   history: {
     usage: 'history', help: 'What happened in the last week, with transactions', words: 0,
     async run(_, options) {
-      const { oldestLedger } = await soroban.getHealth();
+      const { id, network } = ceilingFrom(options);
+      const { oldestLedger } = await network.soroban.getHealth();
       // A little later than the oldest, which the server is about to forget.
-      const { found } = await history(ceilingFrom(options).id, oldestLedger + 100);
+      const { found } = await history(id, oldestLedger + 100, network);
       if (found.length === 0) say('Nothing happened in the last week');
       for (const { at, text, hash } of found) say(`${local(BigInt(at))}  ${text}\n    ${txLink(hash)}`);
     },
@@ -255,7 +303,7 @@ export const COMMANDS: Record<string, Command> = {
   scan: {
     usage: 'scan CODE:ISSUER [--mainnet]', help: 'List every way new units of an asset can be created', words: 1,
     async run([text], options) {
-      const [asset, network] = [assetFrom(text), options.mainnet ? MAINNET : TESTNET];
+      const [asset, network] = [assetFrom(text), options.mainnet ? MAINNET : networkFrom()];
       const paths = judge(await snapshot(asset, build.hash, network), build.hash, asset.contractId(network.passphrase));
       for (const path of paths) say(`${path.verdict.padEnd(8)}${path.path}: ${path.detail}`);
       if (paths.some((path) => path.verdict !== 'closed')) process.exitCode = 1;
@@ -282,14 +330,32 @@ export const COMMANDS: Record<string, Command> = {
     usage: 'deploy SETUP.json', help: 'Deploy Ceiling for an asset. See examples/setup.json', words: 1,
     async run([file], options) {
       const { setup, minters } = readSetup(await readFile(file!, 'utf8'), (a) => a.contractId(TESTNET.passphrase));
-      say((await build.deploy(await keyFrom(options), setup, minters)).id);
+      say((await build.deploy(await keyFrom(options), setup, minters, networkFrom())).id);
+    },
+  },
+  preview: {
+    usage: 'preview CODE:ISSUER [--ceiling C…] [--mainnet]',
+    help: 'What the switch would change, and what could never be changed again. Sends nothing', words: 1,
+    async run([text], options) {
+      const network = options.mainnet ? MAINNET : networkFrom();
+      const ceiling = !options.mainnet && (options.ceiling ?? process.env.CEILING_ID) ? ceilingFrom(options) : undefined;
+      if (!(await showPreview(assetFrom(text), options, network, ceiling))) process.exitCode = 1;
     },
   },
   switch: {
-    usage: 'switch CODE:ISSUER', help: 'Put a live asset under Ceiling and lock its issuer for good', words: 1,
+    usage: 'switch CODE:ISSUER --confirm [--accept-other-assets] [--accept-unknown-allowances]',
+    help: 'Put a live asset under Ceiling and lock its issuer for good. Without --confirm it only shows the preview', words: 1,
     async run([text], options) {
-      const { paths } = await switchOver(assetFrom(text), await keysFrom(options), ceilingFrom(options), {
+      const ceiling = ceilingFrom(options);
+      if (!options.confirm) {
+        const ready = await showPreview(assetFrom(text), options, ceiling.network, ceiling);
+        say(`\nNothing has been sent. ${ready ? 'To go on, run it again with --confirm' : 'The switch would stop here'}`);
+        if (!ready) process.exitCode = 1;
+        return;
+      }
+      const { paths } = await switchOver(assetFrom(text), await keysFrom(options), ceiling, {
         acceptUnknownAllowances: options['accept-unknown-allowances'] ?? false,
+        acceptOtherAssets: options['accept-other-assets'] ?? false,
         onStep: (what, hash) => say(`${what}\n  ${txLink(hash)}`),
       });
       for (const path of paths) say(`${path.verdict.padEnd(8)}${path.path}`);
@@ -356,12 +422,13 @@ export const COMMANDS: Record<string, Command> = {
       const file = options.approvals;
       if (file) await stat(file);
       const guardian = options.veto ? await keyFrom(options) : undefined;
-      const watcher = new Watcher(ceilingFrom(options), {
+      const ceiling = ceilingFrom(options);
+      const watcher = new Watcher(ceiling, {
         approvals: async () => (file ? parseApprovals(await readFile(file, 'utf8')) : new Set()),
         ...(guardian && { guardian }),
         ...(options.margin && { margin: parseDuration(options.margin) }),
         report: printReport,
-        now: ledgerTime,
+        now: () => ceiling.now(),
       });
       const every = Number(parseDuration(options.every ?? '30s')) * 1_000;
       for (;;) {
@@ -381,7 +448,7 @@ export const COMMANDS: Record<string, Command> = {
 
 const GROUPS: [string, string[]][] = [
   ['Anyone', ['status', 'pending', 'history', 'room', 'execute', 'scan']],
-  ['Issuer', ['keygen', 'fund', 'deploy', 'switch']],
+  ['Issuer', ['keygen', 'fund', 'deploy', 'preview', 'switch']],
   ['Minter', ['mint', 'request-mint']],
   ['Compliance', ['freeze', 'unfreeze', 'clawback', 'request-clawback']],
   ['Auditor', ['confirm']],
@@ -390,12 +457,13 @@ const GROUPS: [string, string[]][] = [
 ];
 
 function help() {
-  say('Usage: npm run ceiling -- COMMAND [--ceiling C…] [--key FILE]\n');
+  say('Usage: ceiling COMMAND [--ceiling C…] [--key FILE | --signer PROGRAM]\nIn a copy of the repository: npm run ceiling -- COMMAND …\n');
   for (const [role, names] of GROUPS) {
     say(role);
     for (const name of names) say(`  ${COMMANDS[name]!.usage}\n      ${COMMANDS[name]!.help}`);
   }
   say('\nCEILING_ID and CEILING_KEY can replace --ceiling and --key.');
+  say('CEILING_RPC and CEILING_HORIZON name testnet servers of your own.');
 }
 
 export async function main(argv: string[]): Promise<void> {
@@ -409,10 +477,10 @@ export async function main(argv: string[]): Promise<void> {
     await command.run(words, values);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    const expected = error instanceof BadInput || error instanceof Refused || code !== undefined;
+    const expected = error instanceof BadInput || error instanceof Refused || error instanceof SigningFailed || code !== undefined;
     if (!expected) throw error;
     console.error((error as Error).message);
-    process.exitCode = error instanceof Refused ? 1 : 2;
+    process.exitCode = error instanceof BadInput || code !== undefined ? 2 : 1;
   }
 }
 

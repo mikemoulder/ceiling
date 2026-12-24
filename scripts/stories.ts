@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { STORIES, type Story } from '../src/stories.ts';
 import { asError, txLink } from '../src/network.ts';
 import { Tape } from '../src/tape.ts';
-import { build } from './build.ts';
+import { build } from '../src/build.ts';
 
 /** Public testnet servers slow down when asked for much more than this. */
 const AT_ONCE = 6;

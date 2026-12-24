@@ -9,7 +9,7 @@ import { fund, must } from '../src/network.ts';
 import { makeFund } from '../src/stories.ts';
 import { Tape } from '../src/tape.ts';
 import { type Change, parseAmount } from '../src/text.ts';
-import { build } from './build.ts';
+import { build } from '../src/build.ts';
 
 const DAY = 86_400n;
 const auditor = await fund(Keypair.random());

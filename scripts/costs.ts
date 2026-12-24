@@ -9,7 +9,7 @@ import { makeFund } from '../src/stories.ts';
 import { must, simulate, soroban } from '../src/network.ts';
 import { Tape } from '../src/tape.ts';
 import { parseAmount } from '../src/text.ts';
-import { build } from './build.ts';
+import { build } from '../src/build.ts';
 
 const MAX_OPEN = 8;
 const strangers = (count: number) => Array.from({ length: count }, () => Keypair.random().publicKey());

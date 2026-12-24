@@ -11,7 +11,7 @@ import type { Ceiling } from '../src/ceiling.ts';
 import { judge, snapshot } from '../src/mint-paths.ts';
 import { fund, must, type Outcome, PASSPHRASE, sendClassic, sendContract, soroban } from '../src/network.ts';
 import { switchOver } from '../src/switch.ts';
-import { build } from './build.ts';
+import { build } from '../src/build.ts';
 
 const DAY = 86_400n;
 const [byHand, byTool, thief, owner, g1, g2, g3] = Array.from({ length: 7 }, () => Keypair.random()) as [
