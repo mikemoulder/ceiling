@@ -58,6 +58,19 @@ would only prove things about the model.
 [`planted_bugs.py`](../scripts/planted_bugs.py) breaks the code in 41 ways, one at
 a time, and requires a test to fail each time.
 
+## The mint desk
+
+A server that mints can crash between sending a transaction and hearing the
+answer. [`desk.test.ts`](../test/desk.test.ts) plays 3,000 random runs against a
+pretended network that loses answers, lags behind and lands transactions late,
+while the process and the disk fail. In every run each order must be minted at
+most once, and the desk must say what really happened.
+[`planted_desk_bugs.py`](../scripts/planted_desk_bugs.py) breaks the desk in nine
+ways, and a test has to fail each time.
+
+The pretended network is written by hand, so it only fails in ways somebody
+thought of. `npm run integration` kills a real server on testnet as well, once.
+
 ## Usage flows
 
 [`flows`](../flows) holds 344 usage flows as plain text, made from 62
@@ -83,6 +96,8 @@ real asset contract, real fees and real clocks. The recorded runs are in
 | A thief who queued an operation while a guardian or the owner was signing made their transaction fail. It could be repeated to delay a rescue | Filling every queue at once on testnet |
 | "Not enough balance" from the asset contract was reported as "too few guardians", because both used number 10 | The contract against the model |
 | A longer window made the meter forget, so a stolen owner key could mint twice the limit | Review |
+| When the disk failed at the wrong moment, the mint desk could send a transaction it had not written down, and mint the order again after a restart | Random runs of the desk |
+| Locking an issuer silently froze every other asset it had issued | Writing the integration guide |
 
 The first is worth a closer look, because contract tests do not enforce the rule
 it broke. The `race` story now plays that attack on testnet, and

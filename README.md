@@ -167,16 +167,23 @@ The recorded run has 115 steps and 73 transactions, all in
 ## Running it
 
 Every role works from the command line. Keys are read from files, never from
-arguments, where other programs could see them.
+arguments, where other programs could see them. Or they stay in a vault, and
+`--signer PROGRAM` asks it to sign.
 
 ```sh
 npm run ceiling -- help
 npm run ceiling -- keygen owner.key
 npm run ceiling -- deploy setup.json --key owner.key
-npm run ceiling -- switch FUND:GISSUER... --ceiling C... --key issuer.key
+npm run ceiling -- preview FUND:GISSUER... --ceiling C...
+npm run ceiling -- switch FUND:GISSUER... --ceiling C... --key issuer.key --confirm
 npm run ceiling -- status --ceiling C...
 npm run ceiling -- set mint-limit 2,000,000 --ceiling C... --key owner.key
 ```
+
+Locking the issuer is final, and it takes everything else that account does with
+it: other assets, the home domain, its balance. `preview` lists all of that, also
+for a mainnet asset with `--mainnet`, and `switch` stops if something is not
+settled.
 
 [examples/setup.json](examples/setup.json) shows what a deployment needs. When a
 command queues something, it prints one line for the guardians, such as
@@ -195,6 +202,28 @@ key leaks, the thief can block and pause, but cannot create a single unit.
 Anyone can follow along. `status`, `pending` and `history` need no key, and the
 site shows the same live, for any Ceiling on testnet.
 
+## Integrating it
+
+[docs/integrate.md](docs/integrate.md) takes a team from its live asset to a
+server that mints under Ceiling: the installable package, keys that stay in a
+vault, the preview, and a [sample issuer server](examples/issuer-server/server.mjs).
+
+The server's part is a mint desk that creates the units for each order once,
+whatever crashes in between. It writes every signed transaction down before
+sending it, and after a restart sends that same one again.
+
+```ts
+await desk.submit({ id: 'deposit-8841', to: 'GCUSTOMER...', amount: parseAmount('250.00') });
+```
+
+```sh
+npm run integration   # the whole guide on testnet, in about four minutes
+```
+
+That run installs the packed package in an empty folder, switches an asset whose
+key sits behind another program, and kills the server while it is minting. It is
+recorded in [evidence/integration-run.json](evidence/integration-run.json).
+
 ## What to look at
 
 | Where | What |
@@ -204,6 +233,8 @@ site shows the same live, for any Ceiling on testnet.
 | [src/mint-paths.ts](src/mint-paths.ts) | Finds every way new units can be created |
 | [src/switch.ts](src/switch.ts) | Moves a live asset, safe against a thief who acts at the same time |
 | [src/watch.ts](src/watch.ts) | The guardian's watcher |
+| [src/desk.ts](src/desk.ts) | The mint desk, which never mints an order twice |
+| [src/preview.ts](src/preview.ts) | What locking an issuer would make final |
 | [flows](flows) | The 344 usage flows, in plain text |
 | [src/stories.ts](src/stories.ts) | The thirteen stories |
 
@@ -215,8 +246,9 @@ site shows the same live, for any Ceiling on testnet.
 | Every attack | Every order of up to 5 moves by a thief with the owner key, every minter key and one of three guardian keys | 370,414 states, and 2,112,267 with both optional locks on. None unsafe, all repairable |
 | Two versions | The contract against a [second description of the rules](crates/ceiling-model/src/lib.rs), call by call | Same answers, same state |
 | Planted bugs | 41 bugs, one at a time | A test fails for each |
+| The mint desk | 3,000 random runs with crashes, lost answers and lagging servers, and 9 planted bugs | Every order minted at most once, every bug caught |
 | Usage flows | 344 flows, on the contract and on testnet | As written |
-| Testnet | The theft, the leftovers and thirteen stories | As written |
+| Testnet | The theft, the leftovers, thirteen stories and the integration | As written |
 
 This work found three real bugs in earlier versions. In the worst one, a thief
 could make a guardian's emergency call fail by queueing something at the right
@@ -228,6 +260,7 @@ cargo test                        # contract, limit, model and every attack. Nee
 npm test                          # client, command line and watcher
 cargo kani -p ceiling-core        # the proofs. Needs Kani, takes a few minutes
 python3 scripts/planted_bugs.py   # takes about 15 minutes
+python3 scripts/planted_desk_bugs.py   # under a minute
 npm run costs                     # what each call costs when Ceiling is full
 ```
 
@@ -242,7 +275,7 @@ be `dc1c503aac110e4599a633d04ef4fc3bf558f690c888333b75cad1e5b45cfcc0`.
 ## What it does not do
 
 - It runs on **testnet only** and has **not been audited**. Do not put a real
-  asset under it.
+  asset under it. The client refuses to send anything to mainnet.
 - It takes the auditor's word for what is backed. It cannot look into a bank
   account, and without an auditor it does not check backing at all.
 - If all guardians sleep through the delay, a queued mint of any size goes

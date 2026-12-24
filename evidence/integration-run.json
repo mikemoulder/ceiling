@@ -1,0 +1,77 @@
+{
+  "ranAt": "2026-12-24T08:50:00.776Z",
+  "package": "stellar-ceiling-0.2.0.tgz",
+  "codeHash": "dc1c503aac110e4599a633d04ef4fc3bf558f690c888333b75cad1e5b45cfcc0",
+  "asset": "EURX:GDP2MIVYTTIXV5MWOYM2GJHXROIM65PYPIFWUMNGHLOERYO24R4SJYWZ",
+  "ceiling": "CBJI4IQSZADG6QZOXFGIJA3TEUZHSND2J3CI6CJ6XWVBAWMCPSBDZOLO",
+  "steps": [
+    {
+      "what": "Install",
+      "result": "stellar-ceiling-0.2.0.tgz"
+    },
+    {
+      "what": "Use it from TypeScript",
+      "result": "the types fit"
+    },
+    {
+      "what": "Deploy",
+      "result": "CBJI4IQSZADG6QZOXFGIJA3TEUZHSND2J3CI6CJ6XWVBAWMCPSBDZOLO"
+    },
+    {
+      "what": "Switch to a Ceiling that the issuer owns",
+      "result": "stopped"
+    },
+    {
+      "what": "Preview names the other asset",
+      "result": "stopped"
+    },
+    {
+      "what": "Switch without --confirm",
+      "result": "nothing sent"
+    },
+    {
+      "what": "The issuer after that",
+      "result": "still has its key"
+    },
+    {
+      "what": "Switch, signed by another program",
+      "result": "no key is left"
+    },
+    {
+      "what": "Order without the token",
+      "result": "401"
+    },
+    {
+      "what": "Order 250 twice under one id",
+      "result": "done"
+    },
+    {
+      "what": "Order it again for another amount",
+      "result": "409"
+    },
+    {
+      "what": "The customer holds",
+      "result": "750"
+    },
+    {
+      "what": "Kill the server while it sends 100, and start it again",
+      "result": "minted once"
+    },
+    {
+      "what": "Order 50,000 and 70,000, far over the limit",
+      "result": "queued"
+    },
+    {
+      "what": "A guardian cancels the 70,000",
+      "result": "A guardian cancelled it"
+    },
+    {
+      "what": "Order for somebody who cannot hold the asset",
+      "result": "AssetTrustlineMissing"
+    },
+    {
+      "what": "The 50,000 arrive after the delay. The customer holds",
+      "result": "50850"
+    }
+  ]
+}
