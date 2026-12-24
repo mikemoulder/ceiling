@@ -194,7 +194,7 @@ The recorded run has 115 steps and 73 transactions, all in
 | `board` | One guardian is a company that signs with two of three keys |
 | `holders` | Units from before the switch still move and can be redeemed |
 
-## Running it
+## The command line
 
 Every role works from the command line. Keys are read from files, never from
 arguments, where other programs could see them. Or they stay in a vault, and
