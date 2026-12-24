@@ -125,7 +125,7 @@ played twice:
 
 ```sh
 cargo test -p ceiling flows      # against the contract, in seconds
-npm run flows                    # on testnet, about 20 minutes
+npm run flows                    # on testnet, 35 to 50 minutes
 npm run flows -- pinned auditor  # only titles with one of these words
 ```
 
