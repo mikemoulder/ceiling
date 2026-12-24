@@ -1,0 +1,15 @@
+{
+  "name": "issuer-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0",
+    "stellar-ceiling": "https://github.com/mikemoulder/ceiling/releases/download/v0.2.0/stellar-ceiling-0.2.0.tgz"
+  },
+  "overrides": {
+    "axios": "^1.23.0"
+  }
+}
