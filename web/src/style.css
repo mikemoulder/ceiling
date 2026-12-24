@@ -226,3 +226,8 @@ footer .wordmark { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+.preview { margin-top: 32px; max-width: 70ch; }
+.preview h4 { margin: 16px 0 6px; font-size: 15px; font-weight: 640; }
+.preview ul { margin: 0; padding-left: 20px; }
+.preview li { margin: 6px 0; overflow-wrap: anywhere; }
